@@ -42,7 +42,8 @@ For Claude, Codex and Pi, the list row’s context menu and the session detail o
 | --- | --- |
 | `pixel-spaces` | Current Herdr spaces plus sprites and Option-click cycling; queries Git and core machine state |
 | `pixel-picker` | Current picker plus the same sprite drawings; opened by the header or layout-specific key |
-| `pixel-chrome` | Sidebar header with waiting bell, search and collapse controls |
+| `pixel-chrome` | Sidebar header with waiting bell, search and collapse controls, and the footer that opens the machine picker |
+| `pixel-machine-add` | Herdr’s SSH machine picker plus an independently scrolling Tailscale column of the same height. Stack the two lists in narrow windows and open the shipped machine picker when Tailscale is unavailable or disconnected. Read local `tailscale status --json` on open or refresh, prefer an SSH alias matching the device IP or full DNS name, and use `hc machine add` when selected |
 | `agents-clawd` | Current agent list and subagents with address-based Claude mascots |
 | `pane-clawd` | Current pane header with matching mascots and human-readable Files and Preview titles |
 | `clawd-icons` | 39 SVG mascot assets and an empty `place: none` mod |
@@ -52,7 +53,7 @@ For Claude, Codex and Pi, the list row’s context menu and the session detail o
 | `md-preview-tools` | Markdown, images, read-only text and hex; `file_preview.py` reads bounded file prefixes; `images.py` prepares bounded image previews |
 | `history-tools` | History UI and `history.py` per-machine transcript index and reader |
 
-The layout also uses shipped `workspace-chrome` for its footer, `workspace-status`, `changes`, and other Herdr menus/icons. Those are supplied by Herdr and are not overwritten. `keys.json` only adds `layout:pixel-sessions` / `cmd-p`, `cmd-alt-w` and `cmd-alt-o`; `programs.json` contains only two optional icon overrides.
+The layout also uses shipped `workspace-status`, `changes`, and other Herdr menus/icons. Those are supplied by Herdr and are not overwritten. `keys.json` only adds `layout:pixel-sessions` / `cmd-p`, `cmd-alt-w` and `cmd-alt-o`; `programs.json` contains only two optional icon overrides.
 
 Preview props are `{ file, on?, tab?, selectionKey? }`. The managed file selection is shared by tab, while a standalone preview can use `{ file, on }`. Source and image generation are bounded and asynchronous. Herdr APIs include `spaces`, `panes`, `focused`, `agents`, `machines`, `shared` / `setShared`, `run`, `nextCommand`, `exec`, `hc`, `readTextFile`, `watchFolder`, `theme`, `settings`, `props`, and `checking`. GPUI provides focus handles, `ScrollHandle`, native controls, Markdown, images and editors.
 

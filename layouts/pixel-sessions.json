@@ -54,7 +54,7 @@
           "id": "sidebar-footer",
           "type": "block",
           "content": {
-            "mod": "workspace-chrome",
+            "mod": "pixel-chrome",
             "props": {
               "footer": true
             }

@@ -16,12 +16,13 @@
 - **按路径打开 Files：**按 **⌘⌥O**，或右键终端选 **New Files**，再输入目录路径。
 - **键盘浏览：**先点击 Files，用 ↑／↓ 选择可见行，预览跟随选中的文件；选中项有高亮并自动滚动到视野内。←／→ 导航文件夹，Enter 打开文件或展开／折叠文件夹，Esc 返回终端。
 - **History：**搜索和浏览本机及已连接主机上的 Claude Code、Codex、Antigravity CLI、Pi 会话，查看转录，并在会话所属主机的新标签中 Resume。转录右侧每轮用户提问对应一个点，悬停查看提问，点击跳到该轮。
+- **Tailscale 设备：**打开左下角 **Add machine**。本机连接 Tailscale 时，设备列表与 SSH 列表并排、等高且各自滚动，窗口较窄时上下排列。点 **Add** 时优先复用匹配的 SSH 别名，否则使用 Tailscale IP。需指定 SSH 用户或端口时，在弹窗底部输入 `user@host:port`。Tailscale 不可用或未连接时，打开 Herdr 自带的弹窗。
 
 状态栏保留 Herdr 原版。本项目不包含额度查询、凭证读取或 Quote/0 功能。
 
 ## 要求与限制
 
-- 已针对 Herdr 桌面版 **0.1.16** 检查；使用更新版本时请先运行 mod 检查。不适用于 Herdr TUI。
+- 基础布局在 Herdr 桌面版 **0.1.16** 上验证，Tailscale 选择器在 **0.1.17** 上验证。选择器需要本机的 Tailscale CLI。本布局面向桌面版。
 - History、文件预览、重命名和删除需要在文件所属主机上安装 `python3`；仓库状态需要 `git`。
 - 图片预览目前面向 **macOS**，使用系统自带的 `sips`；图像渲染需要本机文件。远端有 Python 3 时也可以预览文本和十六进制内容。没有远端 Python 时，可通过 Herdr 读取较小的 UTF-8 文件。
 - Resume 对应代理前，需要安装 `claude`、`codex`、`agy` 或 `pi` 命令。
@@ -41,7 +42,7 @@
 1. 克隆仓库，阅读 `RECIPE.md` 和待安装的文件；mod 是可信本地代码。
 2. 把 `layouts/pixel-sessions.json`、`mods/` 下各文件夹、`pixel-icons/` 复制到 `~/.config/herdr-app/` 的对应位置。**目的位置已有同名文件时先停止：**只有完全相同的依赖可以复用，否则应重命名新组件和全部引用。不要覆盖 Herdr 自带或个人 mod。
 3. 将 `keys.json` 的布局专属段合并到个人按键配置；它只在此布局中用 ⌘P 打开像素选择器、用 ⌘⌥O 打开独立 Files、用 ⌘⌥W 关闭当前窗格，不改全局按键。需要像素程序图标时，合并 `programs.json` 中两个图标字段，并保留已有程序设置。
-4. 对复制后的十一个 mod 分别执行 `herdr-app check ~/.config/herdr-app/mods/<名称>`，然后切换：
+4. 对复制后的 mod 分别执行 `herdr-app check ~/.config/herdr-app/mods/<名称>`，然后切换：
 
    ```sh
    herdr-app do layout.switch '{"name":"pixel-sessions"}'

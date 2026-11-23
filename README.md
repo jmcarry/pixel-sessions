@@ -16,12 +16,13 @@ Native Herdr demos use the published layout geometry and synthetic spaces, agent
 - Press **⌘⌥O**, or right-click a terminal and choose **New Files**. Enter a directory to browse it in a new right-hand pane.
 - **Keyboard browsing:** click Files, then use ↑/↓ to move through visible rows while Preview follows the selected file. The selection stays highlighted and scrolls into view. ←/→ navigates folders; Enter opens a file or toggles a folder; Esc returns to the terminal.
 - **History:** browse and search Claude Code, Codex, Antigravity CLI, and Pi sessions on this Mac or a connected machine, inspect transcripts, and resume in a new tab on the machine that owns the session. Transcript dots show each user turn: hover for its prompt and click to jump there.
+- **Tailscale machines:** open **Add machine** at the bottom left. When Tailscale is connected, its device list appears alongside the SSH list in equal-height areas that scroll independently. The lists stack in a narrow window. **Add** uses a matching SSH alias or the device’s Tailscale IP. For a different SSH user or port, enter `user@host:port` at the bottom. When Tailscale is unavailable or disconnected, Herdr opens its built-in picker.
 
 The status bar remains Herdr's stock status bar. This package does not include quota queries, credential readers, or Quote/0 integration.
 
 ## Requirements and limits
 
-- Herdr desktop **0.1.16** is the tested version. Run the mod checks when using a newer release. This is not a Herdr TUI layout.
+- The base layout was tested on Herdr Desktop **0.1.16**, and the Tailscale picker on **0.1.17**. The picker uses the local Tailscale CLI. This layout targets the desktop app.
 - `python3` on the owning machine for History, file previews, rename and delete; `git` for repository state.
 - Image preparation currently targets **macOS** and uses its built-in `sips`. Rich image previews require local files. On connected machines, Python 3 enables the same bounded text and hex previews. Herdr can still preview small UTF-8 files if remote Python is unavailable.
 - The matching `claude`, `codex`, `agy`, or `pi` executable must be installed to Resume that agent.
@@ -41,7 +42,7 @@ For a manual installation:
 1. Clone this repository. Inspect `RECIPE.md` and the files before installing trusted mod code.
 2. Copy `layouts/pixel-sessions.json`, each folder under `mods/`, and `pixel-icons/` into the matching locations under `~/.config/herdr-app/`. **Stop if any destination already exists:** reuse only an identical dependency, or rename the incoming dependency and all of its references. Do not replace a shipped or personal mod.
 3. Merge the layout-specific section from `keys.json` into your own key file. It maps ⌘P to the pixel picker, ⌘⌥O to a new Files pane and ⌘⌥W to closing the focused pane only in this layout; global bindings stay unchanged. Merge the two icon fields from `programs.json` if you want the supplied pixel program icons, preserving any existing program settings.
-4. Check all eleven copied mods with `herdr-app check ~/.config/herdr-app/mods/<name>`, then switch layouts:
+4. Check the copied mods with `herdr-app check ~/.config/herdr-app/mods/<name>`, then switch layouts:
 
    ```sh
    herdr-app do layout.switch '{"name":"pixel-sessions"}'
@@ -73,7 +74,7 @@ Closing a preview cancels its file watch and discards its script references and 
 
 ## Data and processes
 
-Mods are trusted local code. Files reads the selected project, runs directory-listing and read-only Git commands, and watches local files. Pixel spaces queries `git` and `hc`, including machines you already connected to Herdr. History runs Python on the selected host, reads that account’s agent transcripts, and caches the index in `~/.cache/herdr-history-tools/` there. File previews read bounded file prefixes with Python. Image preparation also runs `sips` and writes only its preview cache under Herdr's app folder. Resume starts the selected agent's CLI only when clicked.
+Mods are trusted local code. Files reads the selected project, runs directory-listing and read-only Git commands, and watches local files. Pixel spaces queries `git` and `hc`, including machines you already connected to Herdr. The machine picker reads local `tailscale status --json` and SSH config. It attempts an SSH connection only when you select a machine to add. History runs Python on the selected host, reads that account’s agent transcripts, and caches the index in `~/.cache/herdr-history-tools/` there. File previews read bounded file prefixes with Python. Image preparation also runs `sips` and writes only its preview cache under Herdr's app folder. Resume starts the selected agent's CLI only when clicked.
 
 There are no autonomous HTTP requests or credential reads in this package. It ships no personal sessions, machine addresses, app state, or preview cache.
 
