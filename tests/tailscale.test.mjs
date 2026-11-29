@@ -23,6 +23,36 @@ test("tailnet list omits self and duplicates and orders online peers first", () 
   assert.match(parseTailnet({ ...status, BackendState: "Stopped" }).error, /disconnected/);
 });
 
+test("Mullvad's public exits do not count as machines, while tailnet exits and shared devices stay visible", () => {
+  const own = Object.fromEntries(Array.from({ length: 28 }, (_, index) => [
+    `device-${index}`,
+    {
+      DNSName: `device-${index}.${index === 27 ? "shared" : "example"}.ts.net.`,
+      TailscaleIPs: [`100.64.0.${index + 2}`],
+      ExitNodeOption: index < 18,
+      Online: index < 24,
+      ShareeNode: index === 27,
+    },
+  ]));
+  const mullvad = Object.fromEntries(Array.from({ length: 493 }, (_, index) => [
+    `exit-${index}`,
+    {
+      DNSName: `region-wg-${index}.Mullvad.ts.net.`,
+      TailscaleIPs: [`100.65.${Math.floor(index / 250)}.${index % 250 + 1}`],
+      ExitNodeOption: true,
+      Online: true,
+    },
+  ]));
+  const live = { BackendState: "Running", Self: nodes.local, Peer: { ...mullvad, ...own } };
+  const result = parseTailnet(live);
+  assert.equal(result.peers.length, 28);
+  assert.equal(result.peers.filter(p => p.online).length, 24);
+  assert.ok(result.peers.some(p => p.name === "device-0"));
+  assert.ok(result.peers.some(p => p.name === "device-27"));
+  assert.deepEqual(parseTailnet({ ...live, BackendState: "Stopped" }).peers, []);
+  assert.deepEqual(parseTailnet({ ...live, Peer: mullvad }), { peers: [], connected: true });
+});
+
 test("Add uses matching SSH settings and recognizes an existing connection across target formats", () => {
   const [studio, lab] = parseTailnet(status).peers;
   const aliases = [{ alias: "my-studio", aliases: ["studio-local"], hostname: "studio.example.ts.net" }];

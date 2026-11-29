@@ -23,11 +23,13 @@ export function parseTailnet(status) {
   const seen = new Set(addresses(status.Self));
   const peers = [];
   for (const node of Object.values(status.Peer ?? {})) {
+    const dns = cleanHost(node?.DNSName);
+    // Tailscale includes the public Mullvad catalog in Peer alongside devices.
+    if (dns.endsWith(".mullvad.ts.net")) continue;
     const ips = addresses(node);
     if (!ips.length || ips.some(ip => seen.has(ip))) continue;
     for (const ip of ips) seen.add(ip);
     const ip = ips.find(ipv4) ?? ips[0];
-    const dns = cleanHost(node.DNSName);
     const name = dns.split(".")[0] || cleanHost(node.HostName) || ip;
     peers.push({ ip, ips, dns, name, online: node.Online === true });
   }

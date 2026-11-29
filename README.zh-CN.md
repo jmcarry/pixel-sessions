@@ -16,7 +16,7 @@
 - **按路径打开 Files：**按 **⌘⌥O**，或右键终端选 **New Files**，再输入目录路径。
 - **键盘浏览：**先点击 Files，用 ↑／↓ 选择可见行，预览跟随选中的文件；选中项有高亮并自动滚动到视野内。←／→ 导航文件夹，Enter 打开文件或展开／折叠文件夹，Esc 返回终端。
 - **History：**搜索和浏览本机及已连接主机上的 Claude Code、Codex、Antigravity CLI、Pi 会话，查看转录，并在会话所属主机的新标签中 Resume。转录右侧每轮用户提问对应一个点，悬停查看提问，点击跳到该轮。
-- **Tailscale 设备：**打开左下角 **Add machine**。本机连接 Tailscale 时，设备列表与 SSH 列表并排、等高且各自滚动，窗口较窄时上下排列。点 **Add** 时优先复用匹配的 SSH 别名，否则使用 Tailscale IP。需指定 SSH 用户或端口时，在弹窗底部输入 `user@host:port`。Tailscale 不可用或未连接时，打开 Herdr 自带的弹窗。
+- **Tailscale 设备：**打开左下角 **Add machine**。本机连接 Tailscale 时，设备列表与 SSH 列表并排、等高且各自滚动，窗口较窄时上下排列。列表保留组网里自己的出口节点，排除 Mullvad 公共出口节点。点 **Add** 时优先复用匹配的 SSH 别名，否则使用 Tailscale IP。需指定 SSH 用户或端口时，在弹窗底部输入 `user@host:port`。Tailscale 不可用或未连接时，打开 Herdr 自带的弹窗。
 
 状态栏保留 Herdr 原版。本项目不包含额度查询、凭证读取或 Quote/0 功能。
 
