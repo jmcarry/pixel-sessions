@@ -45,7 +45,7 @@ For Claude, Codex and Pi, the list row’s context menu and the session detail o
 | `pixel-chrome` | Sidebar header with waiting bell, search and collapse controls, and the footer that opens the machine picker |
 | `pixel-machine-add` | Herdr’s SSH machine picker plus an independently scrolling Tailscale column of the same height. Stack the two lists in narrow windows and open the shipped machine picker when Tailscale is unavailable or disconnected. Read local `tailscale status --json` on open or refresh, prefer an SSH alias matching the device IP or full DNS name, and use `hc machine add` when selected |
 | `agents-clawd` | Current agent list and subagents with address-based Claude mascots |
-| `pane-clawd` | Current pane header with matching mascots and human-readable Files and Preview titles |
+| `pane-clawd` | Pane header with matching mascots and Files and Preview titles. The title icon opens a copyable popup with the short `hc` terminal ID, the full remote address when applicable, and expandable Herdr IDs |
 | `clawd-icons` | 39 SVG mascot assets and an empty `place: none` mod |
 | `tabs-tools` | Current tabs plus the History panel button, mascot icons, remembered panels and the New Files shortcut |
 | `terminal-menu-tools` | Terminal context menu with New Files and the standard pane actions |

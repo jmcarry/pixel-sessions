@@ -12,6 +12,7 @@ Native Herdr demos use the published layout geometry and synthetic spaces, agent
 
 - **Pixel spaces:** 15 coloured sprites, a matching space picker, and a bell for agents that need attention. Option-click a space sprite to change it.
 - **Clawd icons:** 39 mascot variants for Claude agents in the sidebar, tabs, and pane headers. The terminal address determines the variant, so it stays consistent across those views.
+- **Pane IDs:** Click a pane’s title icon to copy the short terminal ID used by `hc` on the owning machine, such as `t7`. Remote panes also show the full `machine/t7` address for use from the current machine. Expand **Show Herdr IDs** for pane, tab, space and core IDs. Click any row to copy its value or choose **Copy all** for the full list.
 - **Files + Preview:** click a file to open a pane to the terminal's right. Further selections reuse that tab's preview. Saving a file refreshes its preview.
 - Press **⌘⌥O**, or right-click a terminal and choose **New Files**. Enter a directory to browse it in a new right-hand pane.
 - **Keyboard browsing:** click Files, then use ↑/↓ to move through visible rows while Preview follows the selected file. The selection stays highlighted and scrolls into view. ←/→ navigates folders; Enter opens a file or toggles a folder; Esc returns to the terminal.
