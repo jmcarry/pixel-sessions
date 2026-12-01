@@ -178,6 +178,45 @@ test("Session Trash moves only verified, unchanged transcripts and preserves the
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+test("History offers exact transcript paths and copies a remote Claude file through the local clipboard helper", async () => {
+  const calls = [], tasks = [], overlays = [], notices = [];
+  const implementation = readFileSync(historyView, "utf8")
+    .replace(/^import .*;$/gm, "").replace("export default class", "class") + "\nHistory";
+  const History = vm.runInNewContext(implementation, {
+    View: class {}, checking: () => false, window: () => ({ platform: "macos" }), appHome: () => "/local/app",
+    openOverlay: spec => overlays.push(spec), notify: notice => notices.push(notice),
+    exec: async (command, argv, options) => { calls.push({ command, argv, options }); return { code: 0 }; },
+  });
+  const cx = { spawn: task => tasks.push(task(cx)), notify() {}, stop_propagation() {},
+    write_to_clipboard(value) { this.clipboard = value; } };
+  const view = new History();
+  const codex = { agent: "codex", id: "02b25895-287e-4fd7-b89f-ce7bd60ef041", file: "/other/.codex-work/sessions/rollout-1.jsonl", machine: "remote-a" };
+  const claude = { agent: "claude", file: "/home/a/.claude/projects/a b/会话.jsonl", machine: "remote-b", revision: "r" };
+  view.openSessionMenu({ agent: "agy", file: "database-id" }, cx);
+  assert.equal(overlays.length, 0);
+  view.openSessionMenu(codex, cx);
+  assert.equal(overlays.at(-1).props.path, codex.file);
+  assert.equal(overlays.at(-1).props.copyFile, false);
+  assert.equal(overlays.at(-1).props.link, `codex://threads/${codex.id}`);
+  view.copySessionValue(overlays.at(-1).props.link, cx);
+  assert.equal(cx.clipboard, `codex://threads/${codex.id}`);
+  view.openSessionMenu({ ...codex, id: "new?prompt=unexpected" }, cx);
+  assert.equal(overlays.at(-1).props.link, null);
+  view.openSessionMenu(claude, cx);
+  assert.equal(overlays.at(-1).props.path, claude.file);
+  assert.equal(overlays.at(-1).props.link, null);
+  assert.equal(overlays.at(-1).props.copyFile, true);
+  assert.equal(overlays.at(-1).props.allowDelete, true);
+  view.copySessionValue(claude.file, cx);
+  assert.equal(cx.clipboard, claude.file);
+  assert.equal(calls.length, 0);
+  view.copyJsonl(claude.file, claude.machine, cx);
+  await Promise.all(tasks);
+  assert.deepEqual([...calls.at(-1).argv], ["/local/app/mods/history-tools/clipboard_file.py", "remote-b", claude.file]);
+  assert.equal(calls.at(-1).options.on, undefined);
+  assert.equal(notices.at(-1).level, "success");
+});
+
 test("History waits for confirmation and moves the selected session on its owning host", async () => {
   const calls = [], tasks = [];
   const implementation = readFileSync(historyView, "utf8")
