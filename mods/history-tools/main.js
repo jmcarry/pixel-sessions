@@ -2,7 +2,7 @@
 import { View, div, svg, image, list } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextView, Scrollbar } from "gpui-base";
 import { spaces, machines, panes, focused, exec, appHome, home, readTextFile, theme, settings, run, checking } from "herdr";
-import { openOverlay, closeOverlay, props, shared, setShared } from "herdr";
+import { openOverlay, closeOverlay, notify, props, shared, setShared, window } from "herdr";
 
 // One entry per agent whose transcripts history.py can read. `resume` builds
 // the command that reopens a session in its own folder.
@@ -65,6 +65,10 @@ const sessionKey = (session) => `${session.agent}:${session.profile ?? ""}:${ses
 const rowCount = (session) => session.agent === "agy" ? `${session.steps} steps`
   : `${session.turns} ${session.turns === 1 ? "prompt" : "prompts"}`;
 const canDelete = (s) => Boolean(s?.revision) && ["claude", "codex", "pi"].includes(s.agent);
+const transcriptPath = (s) => ["claude", "codex"].includes(s.agent) && typeof s.file === "string" && s.file ? s.file : null;
+const canCopyJsonl = (s) => s.agent === "claude" && /\.jsonl$/i.test(transcriptPath(s) ?? "") && window()?.platform === "macos";
+const threadLink = (s) => s.agent === "codex" && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(s.id ?? "")
+  ? `codex://threads/${s.id}` : null;
 
 function localAlias(session, launchers) {
   if (session.machine) return null;
@@ -84,8 +88,8 @@ function resumeArgs(session, launchers) {
 
 export default class History extends View {
   init(_props, cx) {
-    const menuToken = props()?.historyMenu;
-    if (menuToken) { this.menuToken = menuToken; return; }
+    const menu = props();
+    if (menu?.historyMenu) { this.menu = menu; return; }
     this.home = home(); this.sessions = []; this.agent = "all"; this.scope = "here"; this.query = "";
     this.hostChoice = undefined;
     this.open = null; this.transcript = null; this.typing = false;
@@ -183,21 +187,62 @@ export default class History extends View {
 
   openSessionMenu(session, cx) {
     cx.stop_propagation();
-    if (checking() || !canDelete(session)) return;
+    const path = transcriptPath(session), link = threadLink(session), allowDelete = canDelete(session);
+    if (checking() || (!allowDelete && !path && !link)) return;
     const token = `${Date.now()}-${Math.random()}`;
     this.menuSession = { token, session };
     openOverlay({ mod: "history-tools", kind: "popup", at: "pointer", width: 230, height: 180,
-      props: { historyMenu: token } });
+      props: { historyMenu: token, path, link, allowDelete, copyFile: canCopyJsonl(session), machine: session.machine ?? null } });
   }
 
   renderSessionMenu(t) {
+    const menu = this.menu;
+    const action = (id, label, runAction) => div().id(id).px(10).py(7).rounded(6).cursor_pointer()
+      .hover(s => s.bg(t.hover)).on_click((_e, cx) => { cx.stop_propagation(); runAction(cx); }).child(label);
     return v_flex().w_full().p(8).gap(3).bg(t.popover).text_color(t.foreground).text_size(13)
-      .child(div().id("history-row-delete").px(10).py(7).rounded(6).cursor_pointer()
-        .hover(s => s.bg(t.hover)).on_click((_e, cx) => {
-          cx.stop_propagation();
-          setShared(DELETE_REQUEST, this.menuToken);
-          closeOverlay(props()?.overlay);
-        }).child("Delete"));
+      .when(Boolean(menu.path), el => el.child(action("history-row-copy-path", "Copy path", cx => {
+        this.copySessionValue(menu.path, cx);
+        closeOverlay(menu.overlay);
+      })))
+      .when(Boolean(menu.link), el => el.child(action("history-row-copy-thread-link", "Copy thread link", cx => {
+        this.copySessionValue(menu.link, cx);
+        closeOverlay(menu.overlay);
+      })))
+      .when(Boolean(menu.copyFile), el => el.child(action("history-row-copy-jsonl", this.copyingJsonl ? "Copying…" : "Copy JSONL file", cx => {
+        this.copyJsonl(menu.path, menu.machine, cx);
+      })))
+      .when(Boolean(menu.allowDelete), el => el.child(action("history-row-delete", "Delete", () => {
+        setShared(DELETE_REQUEST, menu.historyMenu);
+        closeOverlay(menu.overlay);
+      })));
+  }
+
+  copySessionValue(value, cx) {
+    cx.stop_propagation();
+    cx.write_to_clipboard(value);
+    this.copiedSessionValue = value;
+    cx.notify();
+  }
+
+  copyJsonl(path, machine, cx) {
+    cx.stop_propagation();
+    if (checking() || this.copyingJsonl) return;
+    this.copyingJsonl = path;
+    cx.notify();
+    cx.spawn(async cx => {
+      try {
+        const result = await exec("python3", [`${appHome()}/mods/history-tools/clipboard_file.py`, machine ?? "", path],
+          { timeout: 120000 });
+        if (result.code !== 0) throw new Error(result.stderr.trim() || "Could not copy the transcript.");
+        notify({ title: "JSONL file copied", body: "Paste it in Finder.", level: "success" });
+        if (this.menu) closeOverlay(this.menu.overlay);
+      } catch (error) {
+        notify({ title: "Could not copy the JSONL file", body: error.message ?? String(error), level: "error" });
+      } finally {
+        this.copyingJsonl = null;
+        cx.notify();
+      }
+    });
   }
 
   confirmDelete(cx) {
@@ -283,9 +328,10 @@ export default class History extends View {
 
   sessionRow(s, here, t) {
     const key = sessionKey(s);
+    const hasActions = canDelete(s) || Boolean(transcriptPath(s) || threadLink(s));
     return h_flex().id(`session-${key}`).flex_none().px(8).py(7).gap(10).items_center().rounded(8).cursor_pointer()
       .hover(st => st.bg(t.hover)).on_click((_e, cx) => this.show(s, cx))
-      .when(canDelete(s), el => el.on_mouse_down("right", (_e, cx) => this.openSessionMenu(s, cx)))
+      .when(hasActions, el => el.on_mouse_down("right", (_e, cx) => this.openSessionMenu(s, cx)))
       .on_hover((hovered, cx) => {
         if (hovered) this.hot = key; else if (this.hot === key) this.hot = null;
         cx.notify();
@@ -298,6 +344,10 @@ export default class History extends View {
           .child(div().flex_none().child(`· ${rowCount(s)}`))
           .when(Boolean(s.profile), el => el.child(div().min_w(0).truncate().child(`· ${profileName(s)}`)))
           .when(!here, el => el.child(div().min_w(0).truncate().child(`· ${short(s.cwd, this.home)}`)))))
+      .when(hasActions && this.hot === key, el => el.child(div().id(`session-actions-${key}`).size(24).flex_none()
+        .flex().items_center().justify_center().rounded(6).text_color(t.muted).tooltip("Session actions")
+        .hover(st => st.bg(t.raised)).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .on_click((_e, cx) => this.openSessionMenu(s, cx)).child("⋯")))
       .when(Boolean(AGENTS[s.agent]?.resume), el => el.child(this.quickResume(s, this.hot === key, t)));
   }
 
@@ -365,6 +415,7 @@ export default class History extends View {
   renderSession(t) {
     const s = this.open, a = AGENTS[s.agent], can = Boolean(a?.resume);
     const tr = this.transcript;
+    const path = transcriptPath(s), link = threadLink(s);
     return v_flex().size_full().min_h(0)
       .child(this.header(t, [
         div().id("history-back").size(24).flex_none().flex().items_center().justify_center().rounded(6).cursor_pointer().text_size(16).text_color(t.muted)
@@ -381,6 +432,18 @@ export default class History extends View {
         .child(div().id("history-resume").h(28).px(12).flex_none().flex().items_center().rounded(7).text_size(12)
           .bg(can ? t.solid : t.raised).text_color(can ? t.solid_foreground : t.dim).when(can, (el) => el.cursor_pointer())
           .on_click(() => this.resume(s)).child(can ? "Resume" : "View only")))
+      .when(Boolean(path || link), el => el.child(v_flex().flex_none().px(14).pt(4).pb(8).gap(2).border_b(1).border_color(t.border)
+        .child(h_flex().gap(4).items_center()
+          .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.muted)
+            .child(s.agent === "codex" ? "Thread transcript" : "JSONL transcript"))
+          .when(Boolean(path), row => row.child(this.chip("history-copy-path", this.copiedSessionValue === path ? "Copied" : "Copy path", false, t,
+            (_e, cx) => this.copySessionValue(path, cx))))
+          .when(Boolean(link), row => row.child(this.chip("history-copy-thread-link", this.copiedSessionValue === link ? "Copied" : "Copy link", false, t,
+            (_e, cx) => this.copySessionValue(link, cx)).tooltip(link)))
+          .when(canCopyJsonl(s), row => row.child(this.chip("history-copy-jsonl", this.copyingJsonl ? "Copying…" : "Copy file", false, t,
+            (_e, cx) => this.copyJsonl(path, s.machine, cx)).tooltip("Copy Claude JSONL file"))))
+        .when(Boolean(path), header => header.child(div().id("history-transcript-path").min_w(0).truncate().text_size(11).text_color(t.muted)
+          .tooltip(path).child(path)))))
       .when(!tr, (el) => el.child(div().px(14).py(12).text_color(this.loadError ? t.ansi1 : t.dim).child(this.loadError ?? "Loading transcript…")))
       .when(Boolean(tr && tr.total > tr.messages.length), (el) => el.child(div().flex_none().px(14).pt(8).text_size(11).text_color(t.dim)
         .child(`Showing the last ${tr.messages.length} of ${tr.total} entries`)))
@@ -457,7 +520,7 @@ export default class History extends View {
 
   render(cx) {
     const t = theme();
-    if (this.menuToken) return this.renderSessionMenu(t);
+    if (this.menu) return this.renderSessionMenu(t);
     this.syncRoot(cx);
     if (this.menuSession && shared(DELETE_REQUEST) === this.menuSession.token) {
       const { session } = this.menuSession;
