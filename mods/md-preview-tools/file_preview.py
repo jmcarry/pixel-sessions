@@ -33,7 +33,7 @@ def hex_preview(data):
     return "\n".join(rows)
 
 
-def preview(path):
+def preview(path, previous_revision=None):
     if not stat.S_ISREG(os.stat(path).st_mode):
         return {"kind": "error", "message": "Only regular files can be previewed."}
     fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0))
@@ -41,17 +41,21 @@ def preview(path):
         info = os.fstat(stream.fileno())
         if not stat.S_ISREG(info.st_mode):
             return {"kind": "error", "message": "Only regular files can be previewed."}
+        revision = f"{info.st_dev}:{info.st_ino}:{info.st_mtime_ns}:{info.st_ctime_ns}:{info.st_size}"
+        if previous_revision == revision:
+            return {"kind": "unchanged"}
         data = stream.read(TEXT_BYTES + 1)
     text = decode_text(data[:TEXT_BYTES], len(data) <= TEXT_BYTES)
     if text is not None:
-        return {"kind": "text", "text": text, "size": info.st_size, "truncated": len(data) > TEXT_BYTES}
+        return {"kind": "text", "text": text, "size": info.st_size, "truncated": len(data) > TEXT_BYTES,
+                "revision": revision}
     return {"kind": "binary", "hex": hex_preview(data[:HEX_BYTES]), "size": info.st_size,
-            "truncated": len(data) > HEX_BYTES}
+            "truncated": len(data) > HEX_BYTES, "revision": revision}
 
 
 if __name__ == "__main__":
     try:
-        result = preview(sys.argv[1])
+        result = preview(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None)
     except FileNotFoundError:
         result = {"kind": "error", "message": "This file is no longer available."}
     except PermissionError:

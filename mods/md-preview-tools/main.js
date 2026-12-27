@@ -6,10 +6,11 @@
 // toggles to the source, and follows relative file links inside the pane.
 import { View, div, image } from "gpui-kit";
 import { v_flex, h_flex, TextView, Editor, EditorState } from "gpui-base";
-import { watchFolder, theme, settings, exec, window, props, checking, shared } from "herdr";
+import { appHome, watchFolder, theme, settings, exec, window, props, checking, shared } from "herdr";
 
 import { isImagePath, prepareImage } from "./images.js";
 import { isMarkdown, readPreviewFile, sourceLanguage } from "./files.js";
+import { isHTML, prepareHTML, releaseHTML } from "./html.js";
 
 const dirname = (p) => p.replace(/[\\/][^\\/]*$/, "") || "/";
 const basename = (p) => p.split(/[\\/]/).pop();
@@ -48,12 +49,13 @@ export default class MarkdownPreview extends View {
     this.on = selected?.on ?? p.on ?? null;
     this.history = [];
     this.mode = "preview";
+    this.htmlData = null;
     this.file = selected?.file ?? p.file ?? p.props?.file ?? null;
     this.text = null; this.imageData = null; this.fileInfo = null; this.notice = null; this.error = null; this.sourceError = null;
     if (checking()) return;
     this.open(this.file, cx);
     // Other machines use a gentle poll; failed local watches get the same fallback.
-    cx.timer.every(3000, (cx) => { if (this.on || !this.watched) this.load(cx); });
+    cx.timer.every(3000, (cx) => { if (!this.loading && (this.on || !this.watched)) this.load(cx); });
   }
 
   syncSelection(cx) {
@@ -68,6 +70,8 @@ export default class MarkdownPreview extends View {
   }
 
   open(file, cx) {
+    this.replaceHTML(null);
+    this.htmlAttempted = false;
     this.file = file; this.text = null; this.imageData = null; this.fileInfo = null; this.notice = null; this.error = null; this.sourceError = null;
     this.source?.release(); this.source = null;
     this.watchGeneration++;
@@ -91,13 +95,18 @@ export default class MarkdownPreview extends View {
           if (this.watchRequest === request) this.watchRequest = null;
           if (this.closed || this.watchGeneration !== generation) return;
           const file = this.file;
-          if (this.watched === dir && changed.some((p) => p === dir || p === file || basename(p) === basename(file))) this.load(cx);
+          const html = isHTML(file);
+          const cache = html ? `${appHome()}/data/md-preview-tools/` : null;
+          if (this.watched === dir && changed.some((p) => p === dir || p === file || basename(p) === basename(file)
+            || (html && !p.startsWith(cache) && (/\.(?:css|woff2?|ttf|otf)$/i.test(p) || isImagePath(p))))) {
+            this.load(cx, html);
+          }
         }
       } catch { if (this.watchGeneration === generation && this.watched === dir) this.watched = null; }
     });
   }
 
-  close() {
+  async close() {
     this.closed = true;
     this.loadToken++; this.pendingLoad = null;
     this.watchGeneration++; this.watched = null;
@@ -105,21 +114,28 @@ export default class MarkdownPreview extends View {
     this.source?.release(); this.source = null;
     this.imageData = null; this.text = null; this.file = null; this.fileInfo = null; this.notice = null; this.sourceError = null;
     this.history = []; this.imageBounds = null;
+    await this.replaceHTML(null);
   }
 
-  load(cx) {
+  replaceHTML(picture) {
+    const previous = this.htmlData;
+    this.htmlData = picture;
+    if (previous && previous !== picture) return releaseHTML(previous);
+  }
+
+  load(cx, forceHTML = false) {
     if (this.closed) return;
     const file = this.file, on = this.on, token = ++this.loadToken;
     if (!file) { this.error = "No file given (props.file)"; cx.notify(); return; }
     // One helper per preview at a time. A burst of saves or arrow presses keeps
     // only its newest pending selection; superseded results never reach the UI.
-    this.pendingLoad = { file, on, token };
+    this.pendingLoad = { file, on, token, forceHTML: forceHTML || this.pendingLoad?.forceHTML };
     if (this.loading) return;
     this.loading = true;
     cx.spawn(async (cx) => {
       try {
         while (!this.closed && this.pendingLoad) {
-          const { file, on, token } = this.pendingLoad;
+          const { file, on, token, forceHTML } = this.pendingLoad;
           this.pendingLoad = null;
           try {
             let picture = null, data = null, notice = null, sourceError = null;
@@ -137,15 +153,34 @@ export default class MarkdownPreview extends View {
                 } catch { sourceError = "SVG source cannot be read."; }
               }
             } else {
-              data = await readPreviewFile(file, on);
+              // A remote poll usually needs only a stat, even for a large report.
+              data = await readPreviewFile(file, on, forceHTML ? null : this.fileInfo?.revision);
+              if (data.kind === "unchanged") continue;
               if (data.kind === "error") throw new Error(data.message);
             }
             if (this.closed || this.loadToken !== token || this.file !== file || this.on !== on) continue;
+            if (data?.kind === "text" && isHTML(file) && this.mode !== "source") {
+              if (!forceHTML && this.htmlAttempted && data.text === this.text && data.revision === this.fileInfo?.revision) {
+                notice = this.notice;
+              } else {
+                let html = null;
+                try {
+                  html = await prepareHTML(file, on, data);
+                  if (html.clipped) notice = "Showing the first 2400 pixels of this page.";
+                } catch (error) { notice = `HTML preview unavailable. ${error?.message ?? error}`; }
+                if (this.closed || this.loadToken !== token || this.mode === "source") {
+                  await releaseHTML(html);
+                  continue;
+                }
+                this.replaceHTML(html);
+                this.htmlAttempted = true;
+              }
+            } else this.replaceHTML(null);
             this.error = null; this.sourceError = sourceError;
             this.imageData = picture;
             this.notice = notice;
             const oldKind = this.fileInfo?.kind;
-            this.fileInfo = data ? { kind: data.kind, size: data.size, truncated: data.truncated } : null;
+            this.fileInfo = data ? { kind: data.kind, size: data.size, truncated: data.truncated, revision: data.revision } : null;
             const content = data?.hex ?? data?.text ?? null;
             if (content !== this.text || oldKind !== data?.kind) {
               this.text = content; this.version = (this.version ?? 0) + 1;
@@ -156,6 +191,7 @@ export default class MarkdownPreview extends View {
             if (!this.closed && this.loadToken === token && this.file === file && this.on === on) {
               this.error = `Cannot preview this file: ${e?.message ?? e}`;
               this.text = null; this.imageData = null; this.fileInfo = null; this.notice = null;
+              this.replaceHTML(null);
               this.source?.release(); this.source = null;
             }
           }
@@ -180,7 +216,8 @@ export default class MarkdownPreview extends View {
 
   // Build the read-only editor outside render, including the hex fallback.
   ensureSource() {
-    if (this.source || this.text === null || (this.richPreview() && this.mode !== "source")) return;
+    const htmlFallback = isHTML(this.file) && this.notice && !this.htmlData;
+    if (this.source || this.text === null || (this.richPreview() && this.mode !== "source" && !htmlFallback)) return;
     const t = theme();
     const language = this.fileInfo?.kind === "binary" ? "txt" : sourceLanguage(this.file);
     this.source = EditorState.new({ language, readonly: true, value: this.text,
@@ -189,7 +226,20 @@ export default class MarkdownPreview extends View {
   }
 
   richPreview() {
-    return Boolean(this.imageData || (this.fileInfo?.kind === "text" && isMarkdown(this.file)));
+    return Boolean(this.imageData || (this.fileInfo?.kind === "text" && (isMarkdown(this.file) || isHTML(this.file))));
+  }
+
+  htmlView() {
+    const picture = this.htmlData;
+    const scale = Math.min(1, (this.htmlWidth ?? 380) / picture.width);
+    const width = picture.width * scale, height = picture.height * scale;
+    const canvas = image(picture.path).id(picture.path).w(width).h(height).flex_none();
+    return div().id("html-scroll").flex_1().min_h(0).w_full().overflow_y_scrollbar()
+      .on_size_change((size, cx) => {
+        const width = size.width - 12;
+        if (width >= 40 && Math.abs(width - (this.htmlWidth ?? 0)) > 1) { this.htmlWidth = width; cx.notify(); }
+      })
+      .child(h_flex().w_full().justify_center().child(canvas));
   }
 
   sourceView(t) {
@@ -223,6 +273,7 @@ export default class MarkdownPreview extends View {
     const ready = picture || this.text !== null;
     const info = this.fileInfo;
     const binary = info?.kind === "binary";
+    const html = ready && isHTML(this.file) && info?.kind === "text";
     return v_flex().id("md-preview").size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(13)
       .child(h_flex().h(38).flex_none().px(12).gap(6).items_center().border_b(1).border_color(t.border)
         .when(this.history.length > 0, (el) => el.child(this.button("md-back", "←", false, t, (_e, cx) => { this.mode = "preview"; this.open(this.history.pop(), cx); })))
@@ -231,17 +282,27 @@ export default class MarkdownPreview extends View {
         .when(Boolean(picture && this.imageData), el => el.child(div().flex_none().text_size(10).text_color(t.dim)
           .tooltip(this.imageData.resized ? `Preview: ${this.imageData.width}×${this.imageData.height} · original unchanged` : "Original dimensions")
           .child(`${this.imageData.format} · ${this.imageData.originalWidth ?? this.imageData.width}×${this.imageData.originalHeight ?? this.imageData.height}`)))
-        .when(rich, el => el.child(this.button("md-mode-preview", "Preview", preview, t, (_e, cx) => { this.mode = "preview"; cx.notify(); })))
-        .when(canSource, el => el.child(this.button("md-mode-source", "Source", !preview, t, (_e, cx) => { this.mode = "source"; this.ensureSource(); cx.notify(); })))
+        .when(rich, el => el.child(this.button("md-mode-preview", "Preview", preview, t, (_e, cx) => {
+          this.mode = "preview";
+          if (html && !this.htmlData) this.load(cx, true);
+          cx.notify();
+        })))
+        .when(canSource, el => el.child(this.button("md-mode-source", "Source", !preview, t, (_e, cx) => {
+          this.mode = "source";
+          this.htmlAttempted = false;
+          this.replaceHTML(null);
+          this.ensureSource(); cx.notify();
+        })))
         .when(Boolean(info && !rich), el => el.child(div().flex_none().text_size(11).text_color(t.dim)
           .child([binary ? "Hex" : "Text", Number.isFinite(info.size) ? fileSize(info.size) : null].filter(Boolean).join(" · ")))))
       .when(!ready, (el) => el.child(div().p(16).text_color(this.error ? t.ansi1 : t.dim).child(this.error ?? "Loading…")))
       .when(Boolean(this.notice), el => el.child(div().px(12).py(6).text_size(11).text_color(t.dim).child(this.notice)))
-      .when(Boolean(info?.truncated && (!picture || !preview)), el => el.child(div().px(12).py(6).text_size(11).text_color(t.dim)
+      .when(Boolean(info?.truncated && (!picture || !preview) && (!html || !preview || !this.htmlData)), el => el.child(div().px(12).py(6).text_size(11).text_color(t.dim)
         .child(binary ? "Showing the first 512 bytes." : "Showing the first 256 KiB of text.")))
       .when(ready && !preview, (el) => el.child(this.sourceView(t)))
       .when(ready && preview && picture, (el) => el.child(this.imageView()))
-      .when(ready && preview && !picture, (el) => el.child(
+      .when(html && preview, el => el.child(this.htmlData ? this.htmlView() : this.sourceView(t)))
+      .when(ready && preview && !picture && !html, (el) => el.child(
         div().id("md-scroll").flex_1().min_h(0).overflow_y_scrollbar()
           .child(h_flex().w_full().justify_center().px(24).py(18)
             .child(div().w_full().max_w(880).text_size(14)

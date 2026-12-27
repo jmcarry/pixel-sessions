@@ -206,29 +206,19 @@ export default class Files extends View {
   // Resolve the new pane after the host applies a split. Never guess ownership
   // of an older, manually opened preview or a preview in another tab.
   syncPreviewPanes(cx) {
-    const stored = shared("md-preview-tools.panes") ?? {};
-    let next = stored;
-    const current = panes();
-    for (const [tab, entry] of Object.entries(stored)) {
-      if (entry.pane || !entry.before) continue;
-      const found = current.find(p => p.tab === tab && p.mod === "md-preview-tools" && !entry.before.includes(p.pane));
-      if (found) {
-        if (next === stored) next = { ...stored };
-        next[tab] = { pane: found.pane };
-        const restore = this.previewFocus;
-        if (restore?.tab === tab && cx) {
-          this.previewFocus = null;
-          cx.timer.after(0, cx => {
-            const focus = focused();
-            if (this.context === restore.context && focus?.tab === tab && focus?.pane === found.pane) {
-              this.handle.focus(); cx.notify();
-            }
-          });
-        }
+    const restore = this.previewFocus;
+    if (!restore) return;
+    const entry = shared("md-preview-tools.panes")?.[restore.tab];
+    const found = panes().find(p => p.tab === restore.tab && p.mod === "md-preview-tools"
+      && (p.pane === entry?.pane || (entry?.before && !entry.before.includes(p.pane))));
+    if (!found) return;
+    this.previewFocus = null;
+    cx.timer.after(0, cx => {
+      const focus = focused();
+      if (this.context === restore.context && focus?.tab === restore.tab && focus?.pane === found.pane) {
+        this.handle.focus(); cx.notify();
       }
-    }
-    if (next !== stored) setShared("md-preview-tools.panes", next);
-    return next;
+    });
   }
 
   openPane(path, cx) {
@@ -237,25 +227,14 @@ export default class Files extends View {
     const space = spaces().find(s => s.active);
     const tab = focus?.tab ?? space?.tabs?.find(t => t.active)?.id;
     if (!tab) return;
-    const selectionKey = `md-preview-tools.selection:${tab}`;
-    const previous = shared(selectionKey);
-    const file = inFolder(this.root, path);
-    setShared(selectionKey, { file, on: this.on ?? null, version: (previous?.version ?? 0) + 1 });
-    const registry = this.syncPreviewPanes(cx);
-    const entry = registry[tab];
-    const existing = all.find(p => p.tab === tab && p.mod === "md-preview-tools" && p.pane === entry?.pane);
-    if (existing) return;
-    // A second click while the host is applying the first split only updates
-    // its shared selection, so rapid file changes do not add duplicate panes.
-    if (entry?.before && Date.now() - entry.requestedAt < 1500) return;
     const mine = all.filter(p => p.tab === tab);
     const source = mine.find(p => p.terminal && p.focused) ?? mine.find(p => p.terminal)
       ?? mine.find(p => p.mod !== "md-preview-tools");
     if (!source) return;
-    setShared("md-preview-tools.panes", { ...registry, [tab]: { before: mine.map(p => p.pane), requestedAt: Date.now() } });
     this.previewFocus = { tab, context: this.context };
-    run("pane.split", { pane: source.pane, direction: "right", mod: "md-preview-tools",
-      props: { file, on: this.on ?? null, tab, selectionKey } });
+    const key = "md-preview-tools.requests";
+    setShared(key, { ...shared(key), [tab]: { tab, pane: source.pane, file: inFolder(this.root, path), on: this.on ?? null } });
+    run("tabs-tools.preview-file");
   }
 
   visibleRows(prefix = "", depth = 0, out = []) {

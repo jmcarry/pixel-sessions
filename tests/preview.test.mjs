@@ -26,11 +26,21 @@ function fileBrowser() {
     focus_handle: () => ({ focus() {}, is_focused: () => true }), notify() {},
     timer: { after: (_, callback) => jobs.push(callback) }, spawn() {},
   };
+  const globals = {
+    panes: () => panes, shared: (key) => state.get(key), setShared: (key, value) => state.set(key, value),
+    run: (name, args) => commands.push({ name, args }),
+  };
+  const consume = vm.runInNewContext(
+    readFileSync(new URL("../mods/tabs-tools/preview-pane.js", import.meta.url), "utf8")
+      .replace(/^import .*;$/gm, "").replace(/^export /gm, "") + "\nconsumePreviewRequests",
+    globals,
+  );
   const Files = loadView(readFileSync(new URL("../mods/files-md-tools/main.js", import.meta.url), "utf8"), "Files", {
+    ...globals,
     checking: () => true, props: () => ({}), FILE_CHANGE: "files-change",
     ScrollHandle: { new: () => ({}) }, panes: () => panes, focused: () => focus,
     spaces: () => [{ active: true, id: "space" }], shared: (key) => state.get(key),
-    setShared: (key, value) => state.set(key, value), run: (name, args) => commands.push({ name, args }),
+    run: (name, args) => name === "tabs-tools.preview-file" ? consume() : commands.push({ name, args }),
   });
   const view = new Files();
   view.init({}, cx);
@@ -79,7 +89,7 @@ test("preview load burst stays serial, skips superseded files, and discards resu
     }));
   };
   const Preview = loadView(source("main.js"), "MarkdownPreview", {
-    props: () => ({}), checking: () => true, isImagePath: () => true, prepareImage: pending,
+    props: () => ({}), checking: () => true, isImagePath: () => true, prepareImage: pending, isHTML: () => false,
   });
   const cx = { spawn: (task) => workers.push(task(cx)), notify() {}, timer: {} };
   const view = new Preview();
@@ -102,6 +112,126 @@ test("preview load burst stays serial, skips superseded files, and discards resu
   assert.equal(view.pendingLoad, null);
   assert.equal(view.imageData, null);
   console.log(`# queued 500 selections in ${queuedMs.toFixed(1)} ms, ${starts.length} loads, peak concurrency ${peak}`);
+});
+
+test("HTML replacements and pane close release render files, including a superseded result", async () => {
+  const workers = [], released = [], jobs = [], started = [];
+  const Preview = loadView(source("main.js"), "MarkdownPreview", {
+    props: () => ({}), checking: () => true, isImagePath: () => false, isMarkdown: () => false, isHTML: () => true,
+    readPreviewFile: async file => ({ kind: "text", text: file, size: file.length }),
+    prepareHTML: file => { started.push(file); return new Promise(resolve => jobs.push(resolve)); },
+    releaseHTML: picture => { if (picture) released.push(picture.path); },
+  });
+  const cx = { spawn: task => workers.push(task(cx)), notify() {} };
+  const view = new Preview();
+  view.init({}, cx);
+  view.file = "old.html";
+  view.load(cx);
+  await new Promise(setImmediate);
+  jobs.shift()({ path: "old.png" });
+  await Promise.all(workers);
+  assert.equal(view.htmlData.path, "old.png");
+  view.file = "stale.html";
+  view.load(cx);
+  await new Promise(setImmediate);
+  view.file = "new.html";
+  view.load(cx);
+  jobs.shift()({ path: "stale.png" });
+  await new Promise(setImmediate);
+  jobs.shift()({ path: "new.png" });
+  await Promise.all(workers);
+  assert.deepEqual(started, ["old.html", "stale.html", "new.html"]);
+  assert.deepEqual(released, ["stale.png", "old.png"]);
+  await view.close();
+  assert.deepEqual(released, ["stale.png", "old.png", "new.png"]);
+  assert.equal(view.htmlData, null);
+});
+
+test("remote HTML bypasses process arguments and a failed handoff releases the input", async () => {
+  const content = "<h1>Private fixture</h1>";
+  const stage = "data/md-preview-tools/html/remote-00000000000000000000000000000000.html";
+  const calls = [], writes = [];
+  const prepare = vm.runInNewContext(
+    source("html.js").replace(/^import .*;$/gm, "").replace(/^export /gm, "") + "\nprepareHTML",
+    {
+      window: () => ({ platform: "macos" }), appHome: () => "/app",
+      writeTextFile: async (...args) => writes.push(args),
+      exec: async (program, args) => {
+        calls.push(args);
+        if (args[2] === "stage") return { code: 0, stdout: JSON.stringify({ path: stage }) };
+        if (args[2] === "remote") throw new Error("renderer unavailable");
+        return { code: 0, stdout: "" };
+      },
+    },
+  );
+  await assert.rejects(prepare("/report.html", "remote", { text: content }), /renderer unavailable/);
+  assert.deepEqual(writes, [["/app/" + stage, content, null]]);
+  assert.deepEqual(calls.map(args => args[2]), ["stage", "remote", "release"]);
+  assert.equal(calls.at(-1)[3], stage);
+  assert.ok(calls.every(args => !args.includes(content)));
+});
+
+test("macOS HTML snapshot is bounded, reusable across renders, and released explicitly", {
+  skip: process.platform !== "darwin" || spawnSync("xcrun", ["--find", "swiftc"]).status !== 0,
+}, () => {
+  const dir = mkdtempSync(join(tmpdir(), "pixel-html-baseline-"));
+  const helper = fileURLToPath(new URL("html_preview.py", previewDir));
+  const invoke = (mode, value) => spawnSync("python3", [helper, dir, mode, value], { encoding: "utf8", timeout: 45000 });
+  try {
+    const file = join(dir, "test.html");
+    writeFileSync(file, '<!doctype html><link rel="stylesheet" href="layout.css"><h1>Rendered HTML</h1>');
+    writeFileSync(join(dir, "layout.css"), "body { min-height: 3300px; background: #20804a }");
+    const start = performance.now();
+    const local = invoke("local", file);
+    assert.equal(local.status, 0, local.stderr);
+    const elapsed = performance.now() - start;
+    const picture = JSON.parse(local.stdout);
+    assert.equal(picture.clipped, true, "local CSS influences the WebKit layout");
+    assert.ok(picture.width <= 640 && picture.height <= 2400);
+    assert.match(picture.path, /\.png$/);
+    const png = readFileSync(join(dir, picture.path));
+    const pixelWidth = png.readUInt32BE(16), pixelHeight = png.readUInt32BE(20);
+    assert.ok(pixelWidth <= 1280 && pixelHeight <= 2400);
+    assert.ok(pixelWidth * pixelHeight * 4 <= 12 * 1024 * 1024);
+    const warmStart = performance.now();
+    const staged = JSON.parse(invoke("stage", "").stdout).path;
+    writeFileSync(join(dir, staged), '<h1 style="color: teal">Self-contained HTML</h1>', { flag: "wx" });
+    const remote = invoke("remote", staged);
+    assert.equal(remote.status, 0, remote.stderr);
+    assert.ok(!existsSync(join(dir, staged)));
+    const warm = performance.now() - warmStart;
+    const remotePicture = JSON.parse(remote.stdout);
+    assert.equal(remotePicture.clipped, false);
+    for (const item of [picture, remotePicture]) {
+      assert.equal(invoke("release", item.path).status, 0);
+      assert.ok(!existsSync(join(dir, item.path)));
+    }
+    truncateSync(file, 2 * 1024 * 1024 + 1);
+    assert.match(invoke("local", file).stderr, /2 MiB/);
+    const large = JSON.parse(invoke("stage", "").stdout).path;
+    writeFileSync(join(dir, large), "x".repeat(96 * 1024 + 1));
+    assert.match(invoke("remote", large).stderr, /96 KiB/);
+    assert.ok(!existsSync(join(dir, large)));
+    assert.notEqual(invoke("remote", file).status, 0);
+    assert.ok(existsSync(file), "the cleanup path must be a generated input");
+    console.log(`# WebKit cold ${elapsed.toFixed(0)} ms, warm ${warm.toFixed(0)} ms`);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("remote HTML polling skips unchanged content and catches a same-size edit", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pixel-report-"));
+  try {
+    const report = join(dir, "index.html");
+    const read = (revision = "") => execFileSync("python3", [fileHelper, report, revision], { encoding: "utf8" });
+    writeFileSync(report, "<h1>Report A</h1>" + " ".repeat(77000));
+    const first = JSON.parse(read());
+    assert.ok(first.revision);
+    const unchanged = read(first.revision);
+    assert.deepEqual(JSON.parse(unchanged), { kind: "unchanged" });
+    assert.ok(Buffer.byteLength(unchanged) < 64);
+    writeFileSync(report, "<h1>Report B</h1>" + " ".repeat(77000));
+    assert.match(JSON.parse(read(first.revision)).text, /^<h1>Report B/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test("large JPG preparation scales to 2048px and reuses its cache", {
@@ -164,6 +294,7 @@ test("plain files use a read-only editor and image failures retain a hex preview
   const workers = [], states = [];
   const Preview = loadView(source("main.js"), "MarkdownPreview", {
     props: () => ({}), checking: () => true, isImagePath: (file) => file.endsWith(".png"),
+    isHTML: () => false,
     isMarkdown: (file) => file.endsWith(".md"), sourceLanguage: (file) => file.endsWith(".js") ? "js" : "txt",
     prepareImage: async () => { throw new Error("Invalid PNG"); },
     readPreviewFile: async (file) => file.endsWith(".png")

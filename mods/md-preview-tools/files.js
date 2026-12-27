@@ -3,12 +3,12 @@ import { appHome, exec, readTextFile } from "herdr";
 const TEXT_LIMIT = 256 * 1024;
 export const isMarkdown = (path) => /\.(md|markdown|mdx)$/i.test(path ?? "");
 
-export async function readPreviewFile(file, on) {
+export async function readPreviewFile(file, on, revision) {
   const helper = `${appHome()}/mods/md-preview-tools/file_preview.py`;
   try {
     const script = on ? await readTextFile(helper) : null;
     if (on && !script) throw new Error("File preview helper is missing.");
-    const args = on ? ["-c", script, file] : [helper, file];
+    const args = on ? ["-c", script, file, revision ?? ""] : [helper, file];
     const result = await exec("python3", args, { on, timeout: 5000 });
     if (result.code !== 0) throw new Error("The file preview helper failed.");
     return JSON.parse(result.stdout);
@@ -27,7 +27,7 @@ export async function readPreviewFile(file, on) {
 }
 
 const LANG = {
-  bash: "sh", c: "c", cpp: "cpp", css: "css", go: "go", h: "c", hpp: "cpp", html: "html",
+  bash: "sh", c: "c", cpp: "cpp", css: "css", go: "go", h: "c", hpp: "cpp", htm: "html", html: "html",
   ini: "ini", js: "js", json: "json", jsonc: "json", jsx: "js", lua: "lua",
   mjs: "js", py: "python", rb: "ruby", rs: "rust", sh: "sh", sql: "sql", swift: "swift",
   toml: "toml", ts: "js", tsx: "js", xml: "xml", yaml: "yaml", yml: "yaml", zsh: "sh",

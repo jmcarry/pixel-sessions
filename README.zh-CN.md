@@ -2,7 +2,7 @@
 
 [English](README.md) · [简体中文](README.zh-CN.md)
 
-一个 [Herdr 桌面版](https://herdr.dev/) 布局：像素空间头像、可区分的 Claude 吉祥物、本机与远程会话历史，以及终端右侧可复用的 Markdown／图片预览窗格。
+在 Codex 或 Claude Code 对话旁预览本机和远端的 HTML 报告。这个 [Herdr 桌面布局](https://herdr.dev/layouts/jmcarry/pixel-sessions/) 还提供独立 Files 窗格、Tailscale 设备发现、会话历史和像素头像。
 
 ![Pixel Sessions](preview.png)
 
@@ -13,7 +13,7 @@
 - **像素空间：**15 种彩色像素精灵，空间选择器使用相同头像；有代理需要处理时，标题栏显示铃铛。Option 点击空间头像可切换精灵。
 - **Clawd 图标：**39 个 Claude 吉祥物变体，用于代理侧栏、标签和窗格标题。按终端地址稳定分配，同一个代理在这些位置显示一致。
 - **窗格 ID：**点击窗格标题图标，首先看到在终端所属机器上用 `hc` 的短 ID（如 `t7`）。远程窗格也会显示可从当前机器使用的完整地址 `machine/t7`。展开 **Show Herdr IDs** 可查看 Pane、Tab、Space 和 Core ID。点任意一行复制单项，或点 **Copy all** 复制完整列表。
-- **Files 与 Preview：**点击任意文件，在当前终端右侧打开分屏；继续选文件会复用该标签页的预览窗格，保存后自动刷新。
+- **Files 与 Preview** 支持在终端右键预览文件路径，也可以在 Files 中点击文件。两种入口共用右侧分屏。macOS 支持渲染 HTML 和 CSS，保存后自动刷新。
 - **按路径打开 Files：**按 **⌘⌥O**，或右键终端选 **New Files**，再输入目录路径。
 - **键盘浏览：**先点击 Files，用 ↑／↓ 选择可见行，预览跟随选中的文件；选中项有高亮并自动滚动到视野内。←／→ 导航文件夹，Enter 打开文件或展开／折叠文件夹，Esc 返回终端。
 - **History：**搜索和浏览本机及已连接主机上的 Claude Code、Codex、Antigravity CLI、Pi 会话，查看转录，并在会话所属主机的新标签中 Resume。转录右侧每轮用户提问对应一个点，悬停查看提问，点击跳到该轮。
@@ -23,7 +23,8 @@
 
 ## 要求与限制
 
-- 基础布局在 Herdr 桌面版 **0.1.16** 上验证，Tailscale 选择器在 **0.1.17** 上验证。选择器需要本机的 Tailscale CLI。本布局面向桌面版。
+- 当前布局已在 Herdr 桌面版 **0.1.21** 上验证。终端路径预览使用其 `terminalRows` API。Tailscale 选择器使用本机的 Tailscale CLI。
+- HTML 渲染使用 macOS WebKit 和命令行开发工具中的 Swift 编译器。远端报告也在运行 Herdr 的 Mac 上渲染。
 - History、文件预览、重命名和删除需要在文件所属主机上安装 `python3`；仓库状态需要 `git`。
 - 图片预览目前面向 **macOS**，使用系统自带的 `sips`；图像渲染需要本机文件。远端有 Python 3 时也可以预览文本和十六进制内容。没有远端 Python 时，可通过 Herdr 读取较小的 UTF-8 文件。
 - Resume 对应代理前，需要安装 `claude`、`codex`、`agy` 或 `pi` 命令。
@@ -51,6 +52,10 @@
 
 保留其他布局，⌘⇧L 可循环切换。如果重命名了布局，按键段也要改为 `layout:<新名称>`。
 
+### 更新已安装的布局
+
+先备份已安装的 Pixel Sessions 目录。将同一版本的 `terminal-menu-tools`、`tabs-tools`、`files-md-tools` 和 `md-preview-tools` 一起更新，包含其中的 Python 和 Swift 文件。合并个人修改，保留曾经重命名的引用。确认布局的 `terminal_menu` 指向 `terminal-menu-tools`，对四个目录分别运行 `herdr-app check`。远端只需 Python 3 来验证路径和读取文件。
+
 ## 按路径打开 Files
 
 按 **⌘⌥O**，或在终端区右键选择 **New Files**。输入绝对路径、相对路径或 `~`，按 **Enter** 或点 **Open**。首次使用相对路径时以来源终端的目录为基准，之后以该 Files 窗格打开的目录为基准。目录固定在独立右侧窗格，支持和原 Files 一样的文件树、预览和文件操作。远程空间的路径在对应主机解析，需要 Python 3。终端内程序接管鼠标时，用 **Shift+右键** 打开 Herdr 菜单。
@@ -67,7 +72,17 @@
 
 ## 使用预览
 
+![终端右键 Preview 和右侧的 HTML 报告，使用演示数据](preview-html.png)
+
 打开 **Files**，点击任意文件。文件树保留，Preview 以当前标签页中的普通分屏形式打开。要用上下键继续浏览，先点击 Files。
+
+在终端中选中文件路径，右键选择 **Preview**。当程序接管鼠标时，按住 **Shift** 拖选可让 Herdr 直接选中路径。全屏 Codex 或 Claude Code 自行高亮文字时，菜单会检查当前屏幕上最多 8 个文件链接，显示文件名或可供选择的列表。Herdr 的原生选区优先。
+
+终端所在主机需要 Python 3，用于验证文件存在、可读且为普通文件。相对路径以终端工作目录为准。只需在运行 Herdr 的 Mac 上安装这些 mod。终端菜单和 Files 复用同一个预览分屏。
+
+macOS 上的 **Preview** 使用 WebKit 将 HTML 和 CSS 渲染为可滚动的快照。用 **Source** 查看源码。本机 HTML 文件上限 2 MiB，可加载同目录内的样式、图片和字体。远端支持 96 KiB 以内的独立 HTML。渲染时禁用页面脚本和网络请求。快照最多显示页面前 2400 个布局像素，交互控件显示初始状态。
+
+首次渲染需要用 macOS 命令行开发工具编译轻量助手。远端 HTML 暂存于本机私有目录，渲染结束后自动删除。WebKit 在截图后退出，切换文件或关闭预览时释放快照。远端文件没有变化时，Python 助手只返回简短状态。
 
 单独关闭 Preview：点击预览窗格后按 **⌘⌥W**（Herdr 0.1.16 会在窗格按键前截走 ⌘⇧W），或悬停窗格标题栏再点 **×**。**⌘W 会关闭整个标签页。** Markdown 可切换 Source，支持的图片可直接显示；文本和代码以只读编辑器展示。PDF、压缩包等二进制文件显示大小和十六进制／ASCII 摘要。文本最多读取 256 KiB，二进制最多展示前 512 字节。相对文件链接在预览中打开，外部链接只在点击时交给浏览器。
 
@@ -83,7 +98,7 @@ Files 读取选定项目，运行目录列举及只读 Git 命令，并监听本
 
 ## 验证范围
 
-十一个 mod 均通过 0.1.16 的初始原生 `herdr-app check`。图片处理使用本机 macOS 样例文件检查；Markdown 分屏、保存刷新、HEIC 和 SVG 也在应用中用演示文件验证。键盘／焦点路由、生命周期清理、解析边界情况和 Resume 参数使用模拟测试覆盖。全文件预览也用本机样例验证了原生渲染和保存刷新。真实代理 Resume 和远程文件预览尚未做端到端验证。运行 `node --test tests/*.test.mjs` 可用生成的样例检查文件操作、History 主机路由、预览加载和性能，见[测试基线](tests/BASELINE.md)。
+全部 12 个 mod 均通过 Herdr 0.1.21 的 `herdr-app check`。已在应用中验证 Markdown、HEIC、SVG、普通文件、保存刷新，以及在右侧分屏渲染远端 Codex 报告。模拟测试覆盖键盘与焦点路由、资源释放、路径解析和 Resume 参数。真实代理 Resume 仍待端到端验证。运行 `node --test tests/*.test.mjs` 可用生成的样例检查功能与性能，见[测试基线](tests/BASELINE.md)。
 
 ## 来源与许可
 

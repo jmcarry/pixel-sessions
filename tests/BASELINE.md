@@ -15,4 +15,10 @@ These representative measurements come from single local runs. The assertions en
 
 The native Herdr 0.1.16 checks passed for both changed mods. An isolated window rendered JavaScript with highlighting, a binary hex preview, Markdown, and SVG from local fixtures. Editing the JavaScript fixture refreshed the open pane. Replacing it with a 512 MiB sparse file also rendered the truncated long-line preview. The split and keyboard routing assertions use mocked host commands.
 
-A connected machine passed temporary UTF-8 and binary fixture checks through `hc exec`. Remote rendering in the window was not exercised.
+A connected machine passed temporary UTF-8 and binary fixture checks through `hc exec`.
+
+## Terminal links and HTML previews
+
+On Herdr 0.1.21, the initial remote menu test failed when Codex highlighted a file link but Herdr reported a null selection. The regression case now covers a complete link, a split path on two rows, an invalid native selection and multiple readable links. A live remote Codex pane displayed the verified filename in its menu. Invoking the menu action rendered the HTML report in a right split. Repeating it after the terminal reflowed reused that pane.
+
+The macOS fixture checks a local stylesheet, the 2400-pixel height cap, a backing bitmap of at most 12 MiB of RGBA pixels, source size limits and snapshot deletion. A remote fixture verifies unchanged polls and a same-size edit. On one live run a 77,922-byte report produced 80,106 bytes of JSON on the first read and 22 bytes on an unchanged poll. These sizes exclude transport overhead.

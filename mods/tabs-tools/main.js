@@ -2,6 +2,7 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
 import { spaces, panes, focused, run, openOverlay, theme, window, shared, layout, settings, checking, nextCommand } from "herdr";
+import { consumePreviewRequests } from "./preview-pane.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -46,7 +47,9 @@ export default class Tabs extends View {
     this.swipe = { acc: 0, steps: 0, at: 0, last: 0 };
     if (!checking()) cx.spawn(async () => {
       for (;;) {
-        if (await nextCommand() === "open-files-path") this.openFilesPath();
+        const command = await nextCommand();
+        if (command === "open-files-path") this.openFilesPath();
+        else if (command === "preview-file") consumePreviewRequests();
       }
     });
   }

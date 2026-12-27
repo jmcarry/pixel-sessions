@@ -2,7 +2,7 @@
 
 [English](README.md) · [简体中文](README.zh-CN.md)
 
-One [Herdr desktop](https://herdr.dev/) layout for pixel space avatars, recognisable Claude agents, local and remote session history, and independent Files panes that open any directory by path, and a reusable file preview beside your terminal.
+Preview a local or remote HTML report beside a Codex or Claude Code conversation. This [Herdr desktop layout](https://herdr.dev/layouts/jmcarry/pixel-sessions/) also includes independent Files panes, Tailscale device discovery, session history and pixel avatars.
 
 ![Pixel Sessions](preview.png)
 
@@ -13,7 +13,7 @@ Native Herdr demos use the published layout geometry and synthetic spaces, agent
 - **Pixel spaces:** 15 coloured sprites, a matching space picker, and a bell for agents that need attention. Option-click a space sprite to change it.
 - **Clawd icons:** 39 mascot variants for Claude agents in the sidebar, tabs, and pane headers. The terminal address determines the variant, so it stays consistent across those views.
 - **Pane IDs:** Click a pane’s title icon to copy the short terminal ID used by `hc` on the owning machine, such as `t7`. Remote panes also show the full `machine/t7` address for use from the current machine. Expand **Show Herdr IDs** for pane, tab, space and core IDs. Click any row to copy its value or choose **Copy all** for the full list.
-- **Files + Preview:** click a file to open a pane to the terminal's right. Further selections reuse that tab's preview. Saving a file refreshes its preview.
+- **Files + Preview** lets you right-click a terminal path or click a file in Files. Both open the same right-hand pane. HTML reports render with CSS on macOS. Save a file to refresh it.
 - Press **⌘⌥O**, or right-click a terminal and choose **New Files**. Enter a directory to browse it in a new right-hand pane.
 - **Keyboard browsing:** click Files, then use ↑/↓ to move through visible rows while Preview follows the selected file. The selection stays highlighted and scrolls into view. ←/→ navigates folders; Enter opens a file or toggles a folder; Esc returns to the terminal.
 - **History:** browse and search Claude Code, Codex, Antigravity CLI, and Pi sessions on this Mac or a connected machine, inspect transcripts, and resume in a new tab on the machine that owns the session. Transcript dots show each user turn: hover for its prompt and click to jump there.
@@ -23,7 +23,8 @@ The status bar remains Herdr's stock status bar. This package does not include q
 
 ## Requirements and limits
 
-- The base layout was tested on Herdr Desktop **0.1.16**, and the Tailscale picker on **0.1.17**. The picker uses the local Tailscale CLI. This layout targets the desktop app.
+- The current layout was tested on Herdr Desktop **0.1.21**. Terminal path previews use its `terminalRows` API. The Tailscale picker uses the local Tailscale CLI.
+- On macOS, HTML rendering uses WebKit and the Swift compiler from the Command Line Tools. The renderer runs on the desktop Mac, including for remote reports.
 - `python3` on the owning machine for History, file previews, rename and delete; `git` for repository state.
 - Image preparation currently targets **macOS** and uses its built-in `sips`. Rich image previews require local files. On connected machines, Python 3 enables the same bounded text and hex previews. Herdr can still preview small UTF-8 files if remote Python is unavailable.
 - The matching `claude`, `codex`, `agy`, or `pi` executable must be installed to Resume that agent.
@@ -51,6 +52,10 @@ For a manual installation:
 
 Keep your other layouts. ⌘⇧L cycles through them. If you renamed this layout, update its key section to `layout:<your-name>` too.
 
+### Updating an existing installation
+
+Back up your installed Pixel Sessions folders. Update `terminal-menu-tools`, `tabs-tools`, `files-md-tools` and `md-preview-tools` together from the same revision, including the Python and Swift files. Merge local changes and preserve any renamed references. The layout's `terminal_menu` should point to `terminal-menu-tools`. Run `herdr-app check` for the four updated folders. The remote host only needs Python 3 for path checks and file reads.
+
 ## New Files panes
 
 Press **⌘⌥O** or right-click a terminal and select **New Files**. Enter an absolute path, a path relative to the terminal's directory, or `~`, then press **Enter** or **Open**. After opening a directory, relative paths start from that directory. The path stays pinned in its own split while you work elsewhere. It uses the same tree, previews, and file actions as the Files sidebar. On remote spaces the path is resolved on that machine using Python 3. **Shift+right-click** opens the menu when an app inside the terminal handles right-clicks.
@@ -67,7 +72,17 @@ Right-click a Claude, Codex, or Pi session in the History list or open its detai
 
 ## Using Preview
 
+![Terminal Preview action and an HTML checkout report in a right split, using demo data](preview-html.png)
+
 Open **Files**, then click any file. Files stays visible; the preview opens as a normal split pane in the current tab. Click Files again before using its keyboard controls.
+
+Select a file path in a terminal, then right-click and choose **Preview**. Hold **Shift** while dragging to select through Herdr when a program captures the mouse. When a full-screen Codex or Claude Code session manages the selection itself, the menu checks up to eight visible file links and shows the filename or a list to choose from. An explicit Herdr selection takes priority.
+
+The menu checks for a readable regular file using Python 3 on the terminal's machine. Relative paths use the terminal's working directory. Only the Mac running Herdr needs the mods. Files and the terminal menu reuse the same preview split.
+
+On macOS, **Preview** renders HTML and CSS as a scrollable WebKit snapshot. **Source** opens the document in the read-only editor. Local pages up to 2 MiB can load styles, images and fonts from their own folder. Remote previews support self-contained HTML up to 96 KiB. WebKit blocks page scripts and network requests. The snapshot shows the first 2400 layout pixels. Interactive controls appear in their initial state.
+
+The first render compiles a small helper with the macOS Command Line Tools. Remote HTML is staged in a private local directory and removed after rendering. WebKit exits after capture. Switching files or closing Preview releases the snapshot. For an unchanged remote file, the Python helper returns a short status.
 
 To close just Preview, click it and press **⌘⌥W** (Herdr 0.1.16 consumes ⌘⇧W before pane bindings), or hover its pane header and click **×**. **⌘W closes the entire tab.** Markdown renders with a Source option, and supported images display inline. Text and source code open in a read-only editor. Other binary formats, such as PDF and archives, display the file size and a hex/ASCII sample. Preview reads at most 256 KiB of text and displays at most 512 bytes of binary data. Relative file links open in Preview. External links open only when clicked.
 
@@ -83,7 +98,7 @@ There are no autonomous HTTP requests or credential reads in this package. It sh
 
 ## Validation
 
-All eleven mods pass the initial native `herdr-app check` on 0.1.16. Image preparation was exercised with local macOS sample files; Markdown split previews, save refresh, HEIC and SVG rendering were also checked in the app with demonstration files. Keyboard/focus routing, lifecycle cleanup, parser edge cases, and Resume arguments are covered by synthetic tests. The generic preview passed native rendering and save-refresh checks with local test files. Real-agent Resume and remote file preview have not been tested end to end. Run `node --test tests/*.test.mjs` to check file operations, History routing, preview loading, and performance with generated fixtures. See [the test baseline](tests/BASELINE.md).
+All twelve mods passed `herdr-app check` on 0.1.21. Native checks covered Markdown, HEIC, SVG, generic files, save refresh and a remote Codex report rendered in the right split. Synthetic tests cover keyboard and focus routing, lifecycle cleanup, parser edge cases and Resume arguments. Real-agent Resume still needs end-to-end verification. Run `node --test tests/*.test.mjs` for the generated fixtures and performance checks. See [the test baseline](tests/BASELINE.md).
 
 ## Credits and licensing
 

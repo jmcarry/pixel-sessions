@@ -1,6 +1,6 @@
 # Pixel Sessions
 
-Press ⌘⌥O or choose New Files from the terminal right-click menu. Enter a local or remote folder and browse it in an independent right-hand pane with the same file actions, keyboard navigation and preview as the Files sidebar. Pixel Sessions also adds pixel space avatars, Claude mascots and session history that resumes conversations on their original host.
+Right-click a file path in Codex or Claude Code to preview it beside the conversation. Local and remote HTML reports share one reusable split with Files. Pixel Sessions also adds independent file browsers, Tailscale device discovery, pixel avatars and session history with resume on the original host.
 
 ![Pixel Sessions](preview.png)
 
@@ -10,7 +10,7 @@ Press ⌘⌥O or choose New Files from the terminal right-click menu. Enter a lo
 - Space rows use **15 kinds of 8×8 sprite**, drawn in the space's stable colour, at 16×16 inside an 18 px area. Worktree rows retain branch markers. Machines stay grouped and spaces preserve Herdr's repository, branch, order and recovery behaviour.
 - Claude agents use one of **39 Clawd pictures**, consistently in the agent list, tab and pane header. Other programs use their normal icon; `programs.json` optionally supplies the two pixel program glyphs.
 - A **42 px tab bar** above the work area. Agent tabs keep native status marks and live titles. On the right are **Files**, **Changes**, **History** buttons; clicking the active panel button hides the panel.
-- A work area with 8 px padding and gaps. Terminal panes have a 30 px top header, radius 10, one-pixel border, and accent focus border. A preview is an ordinary right-hand split in this same tab, not a separate layout block or web view.
+- A work area with 8 px padding and gaps. Terminal panes have a 30 px top header, radius 10, one-pixel border, and accent focus border. A preview opens as a right-hand split in the same tab.
 - A **368 px right panel**, adjustable from 280 to 900 px, containing a `panel-body` stack of Files / Changes / History. Files has a 42 px header and a lazy file tree. History has search, scope and agent filters, session rows, then the selected transcript.
 - A **28 px stock status bar**. No quota display, tokens, personal hardware bridge or e-ink integration is included.
 
@@ -24,7 +24,13 @@ Press ⌘⌥O or choose New Files from the terminal right-click menu. Enter a lo
 
 Click Files to give it keyboard focus. ↑/↓ selects visible rows, highlights them, and scrolls them into view. Previews follow the selected file after a short 90 ms selection delay, discarding intermediate requests during rapid navigation. The file tree stays visible while reading text or binary files. → expands a folder or selects its first child, ← collapses it or selects its parent, Enter toggles a folder, and Esc returns to the terminal. Modified arrow shortcuts keep their existing meaning. Preview updates leave focus in Files so the next arrow still works there.
 
-Local preview panes watch their selected file's folder; saving refreshes the content. Remote file preview uses a gentle three-second fallback poll. Watch requests are cancelled when replaced or closed. Close only Preview with its pane-header × or by focusing it and pressing ⌘⌥W (the host consumes ⌘⇧W before the pane keymap); ⌘W closes the tab.
+**Terminal paths.** Right-click a selection to see **Preview** and the verified filename. Holding Shift while dragging selects text through Herdr. If a full-screen Codex or Claude Code session draws its own highlight, check up to eight visible file links in that terminal. Offer a picker when several files are readable. An explicit Herdr selection takes priority, including when it is invalid. Resolve relative paths in the clicked terminal's working directory on its own machine.
+
+**HTML reports.** On macOS, display HTML and CSS as a scrollable WebKit snapshot in the same split. Offer **Source** for a read-only view. Render local styles, fonts and images within the document folder. Remote reports must be self-contained. Keep page scripts and network requests disabled. Show a clipping notice for long pages and fall back to source when rendering fails.
+
+![Right-click Preview beside an HTML report with synthetic test results](preview-html.png)
+
+Local preview panes watch the selected file's folder. Saving refreshes the content. Remote previews poll every three seconds when idle. A matching file revision returns a short status. Cancel watches and discard superseded renders. Release snapshots on replacement, switching to Source or closing the pane. Close only Preview with its pane-header × or by focusing it and pressing ⌘⌥W.
 
 **Images.** Native JPG / PNG / SVG are used where suitable. macOS `sips` prepares other supported formats and downsamples large images to a longest edge of 2048 px, keeping source files unchanged. Cache paths include source identity and version information, so a save cannot reuse a stale decoded image. Disk cache uses a 256 MiB / 128-file least-recently-used budget. One preparation job runs per preview, with only the latest pending selection retained. Closing discards pending work and script references; Herdr controls native decoded-image and GPU cache retirement.
 
@@ -47,17 +53,17 @@ For Claude, Codex and Pi, the list row’s context menu and the session detail o
 | `agents-clawd` | Current agent list and subagents with address-based Claude mascots |
 | `pane-clawd` | Pane header with matching mascots and Files and Preview titles. The title icon opens a copyable popup with the short `hc` terminal ID, the full remote address when applicable, and expandable Herdr IDs |
 | `clawd-icons` | 39 SVG mascot assets and an empty `place: none` mod |
-| `tabs-tools` | Current tabs plus the History panel button, mascot icons, remembered panels and the New Files shortcut |
-| `terminal-menu-tools` | Terminal context menu with New Files and the standard pane actions |
-| `files-md-tools` | Path entry, lazy Files tree, selected-row state, keyboard focus, per-tab preview routing, file context menu, and `file_actions.py` |
-| `md-preview-tools` | Markdown, images, read-only text and hex; `file_preview.py` reads bounded file prefixes; `images.py` prepares bounded image previews |
+| `tabs-tools` | Tabs, History button, mascots, remembered panels and New Files. `preview-pane.js` routes terminal and Files requests to one managed split per tab |
+| `terminal-menu-tools` | New Files, Preview and standard pane actions. `selected-path.js` uses `terminalRows` to read cell ranges and validates candidate files in a single Python call on the owning host |
+| `files-md-tools` | Path entry, lazy Files tree, selected-row state, keyboard focus, preview requests, file context menu and `file_actions.py` |
+| `md-preview-tools` | Markdown, static HTML, images, read-only text and hex. `file_preview.py` reads bounded prefixes and revisions. `images.py` prepares images. `html.js`, `html_preview.py` and `html_preview.swift` render and release report snapshots |
 | `history-tools` | History UI and `history.py` per-machine transcript index and reader |
 
 The layout also uses shipped `workspace-status`, `changes`, and other Herdr menus/icons. Those are supplied by Herdr and are not overwritten. `keys.json` only adds `layout:pixel-sessions` / `cmd-p`, `cmd-alt-w` and `cmd-alt-o`; `programs.json` contains only two optional icon overrides.
 
 Preview props are `{ file, on?, tab?, selectionKey? }`. The managed file selection is shared by tab, while a standalone preview can use `{ file, on }`. Source and image generation are bounded and asynchronous. Herdr APIs include `spaces`, `panes`, `focused`, `agents`, `machines`, `shared` / `setShared`, `run`, `nextCommand`, `exec`, `hc`, `readTextFile`, `watchFolder`, `theme`, `settings`, `props`, and `checking`. GPUI provides focus handles, `ScrollHandle`, native controls, Markdown, images and editors.
 
-Processes: `git` and directory-listing commands for files/repositories, `hc` for known machines, `python3` for History and file previews, macOS `sips` for image metadata/conversion, and the agent CLIs only on Resume. External links use the system opener only when clicked. No background HTTP or credential reading is part of this layout.
+The file browser uses `git` and directory-listing commands. Machine discovery uses `hc` and the local Tailscale CLI. History and file previews use `python3`. On macOS, `sips` prepares images and `swiftc` compiles a WebKit helper on first use. Serialize HTML renders across panes, cache the compiled helper by source digest and exit WebKit after capture. Resume launches the original agent CLI.
 
 ## Watch out
 
@@ -66,6 +72,9 @@ Processes: `git` and directory-listing commands for files/repositories, `hc` for
 - Space colour/sprite assignment changes nothing when no spaces are present. `checking()` guards helper processes during checks. A passing initial check alone does not test later async states or lazy transcript rows.
 - Files keyboard events belong to its focus handle. Updating Preview must not leave keyboard focus there. Preserve selection through list refreshes and expand/collapse changes; keep the tree visible while every file type opens in Preview.
 - Explicitly target a source terminal when splitting. Do not use a composition terminal or guess ownership of an old manual preview. A pending first split must not create duplicate previews.
+- Update `tabs-tools`, `terminal-menu-tools`, `files-md-tools` and `md-preview-tools` together. The menu and Files share a request channel. Use `tabs-tools.preview-file` to wake the tab bar and `pane.split` with an explicit pane and direction. Preserve wide characters, soft wraps, quoted paths and file locations such as `src/app.js:42:7`. On versions without `terminalRows`, keep the other menu commands usable.
+- Stage remote HTML with `writeTextFile` in a private folder under the app home. Pass the generated filename to the renderer and delete the temporary input after the render, including on error.
+- Local HTML is limited to 2 MiB. Resolve local resources inside the document folder after following symlinks, with 5 MiB per asset and 12 MiB in total. Remote HTML is limited to 96 KiB. Cap the snapshot at 640 × 2400 layout pixels and the bitmap at 1280 × 2400 pixels. Interactive controls show their initial state.
 - Image support currently requires local macOS files, `python3` and `/usr/bin/sips`. Remote files use bounded text or hex previews when Python 3 is available. Small UTF-8 files can use Herdr’s native reader when it is unavailable. GIF previews are static; RAW formats are best effort. Source images are capped at 64 MiB and 80 million pixels; preview output must also fit Herdr's native asset limit. These do not constitute a hard process-RAM limit.
 - Herdr 0.1.16 has a shared idle native image cache budget of 128 MiB / 128 entries, separate from this module's disk cache ([host implementation](https://github.com/herdrdev/herdr-app/blob/v0.1.16/vendor/gpui-pre/src/app.rs#L2910)). Active pictures are outside that idle budget, and RSS need not drop immediately after closing a pane. Do not claim immediate GPU/RAM release.
 - History indexes personal files at runtime; never distribute an index or transcript with this package. Claude / Codex / Pi command availability is separate from transcript discovery. An absent agent executable can prevent Resume.
@@ -74,7 +83,7 @@ Processes: `git` and directory-listing commands for files/repositories, `hc` for
 
 ## Done when
 
-1. All eleven `herdr-app check` calls pass against the target Herdr version; `herdr-app status` has no mod/config errors.
+1. All twelve `herdr-app check` calls pass against the target Herdr version and `herdr-app status` reports no mod or configuration errors.
 2. The sidebar shows sprites, Option-click cycles one, and ⌘P opens the matching picker without replacing the global key.
 3. A Claude terminal has the same mascot in sidebar, tab and pane header; a shell keeps its normal icon.
 4. Clicking any file opens a right-hand split, later selections reuse it, and Files stays visible. Saving refreshes it. ⌘⌥O and the terminal menu each open a separate Files pane with a path field. Valid local and remote paths list their directories, and invalid paths leave the last listing in place.
@@ -82,3 +91,4 @@ Processes: `git` and directory-listing commands for files/repositories, `hc` for
 6. A large local image produces a bounded preview without changing the source; HEIC / TIFF and native PNG / SVG samples render. Failed conversions show a bounded text or hex fallback and explain why the image is unavailable. Closing cancels watches and pending selections.
 7. History lists conversations from the selected machine, transcript dots jump to their turns, and Resume opens a new tab on the original host with the correct agent arguments and directory.
 8. `preview.png` shows synthetic content, the default README is English with a Chinese link, and the public repository has topic `herdr-layout` for the official Gallery's Community indexing.
+9. Select a file path and choose Preview. Check a local HTML report with a stylesheet, a remote report that wraps across two rows and an invalid path. Repeat from Files and verify that the tab still has one managed preview. Closing the split removes its snapshot.
