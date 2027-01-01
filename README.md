@@ -1,29 +1,45 @@
-# Pixel Sessions
+# Pixel Sessions for Herdr Desktop
 
-[English](README.md) · [简体中文](README.zh-CN.md)
+[English](README.md) · [简体中文](README.zh-CN.md) · [Install](#install) · [Translate](#translate-terminal-text) · [Herdr Gallery](https://herdr.dev/layouts/jmcarry/pixel-sessions/)
 
-Preview a local or remote HTML report beside a Codex or Claude Code conversation. This [Herdr desktop layout](https://herdr.dev/layouts/jmcarry/pixel-sessions/) also includes independent Files panes, Tailscale device discovery, session history and pixel avatars.
+Translate selected text in **Codex** and **Claude Code** without leaving your terminal. This Herdr layout puts the translation beside the conversation, previews HTML and Markdown files, and lets you search and resume coding sessions across SSH hosts.
 
-![Pixel Sessions](preview.png)
+![Pixel Sessions in Herdr Desktop with an English Codex selection, a Simplified Chinese translation and session history](preview.png)
 
-Native Herdr demos use the published layout geometry and synthetic spaces, agents, files and session history. Terminal content is a static demo, not a live agent.
+*In this demo, the developer selects a checkout fix in Codex. The translation keeps the numbered steps, timings and report path visible beside the original.*
 
 ## What it adds
 
-- **Pixel spaces:** 15 coloured sprites, a matching space picker, and a bell for agents that need attention. Option-click a space sprite to change it.
-- **Clawd icons:** 39 mascot variants for Claude agents in the sidebar, tabs, and pane headers. The terminal address determines the variant, so it stays consistent across those views.
-- **Pane IDs:** Click a pane’s title icon to copy the short terminal ID used by `hc` on the owning machine, such as `t7`. Remote panes also show the full `machine/t7` address for use from the current machine. Expand **Show Herdr IDs** for pane, tab, space and core IDs. Click any row to copy its value or choose **Copy all** for the full list.
-- **Files + Preview** lets you right-click a terminal path or click a file in Files. Both open the same right-hand pane. HTML reports render with CSS on macOS. Save a file to refresh it.
-- Press **⌘⌥O**, or right-click a terminal and choose **New Files**. Enter a directory to browse it in a new right-hand pane.
-- **Keyboard browsing:** click Files, then use ↑/↓ to move through visible rows while Preview follows the selected file. The selection stays highlighted and scrolls into view. ←/→ navigates folders; Enter opens a file or toggles a folder; Esc returns to the terminal.
-- **History:** browse and search Claude Code, Codex, Antigravity CLI, and Pi sessions on this Mac or a connected machine, inspect transcripts, and resume in a new tab on the machine that owns the session. Transcript dots show each user turn: hover for its prompt and click to jump there.
-- **Tailscale machines:** open **Add machine** at the bottom left. When Tailscale is connected, its device list appears alongside the SSH list in equal-height areas that scroll independently. The lists stack in a narrow window. The device list excludes Mullvad's public exit-node catalog and includes your own tailnet exit nodes. **Add** uses a matching SSH alias or the device’s Tailscale IP. For a different SSH user or port, enter `user@host:port` at the bottom. When Tailscale is unavailable or disconnected, Herdr opens its built-in picker.
+| In Herdr | What you can do |
+| --- | --- |
+| [Translate](#translate-terminal-text) | Select terminal output or a History passage and press **⌘⌥Y**. Read a streaming translation from DeepSeek, OpenAI, OpenRouter, Ollama or another OpenAI-compatible endpoint. |
+| [Files and Preview](#using-preview) | Right-click a path in a conversation, or browse Files with **↑ / ↓**. The same split opens HTML reports, Markdown, images and source code. Saving a file refreshes its preview. |
+| [New Files](#new-files-panes) | Press **⌘⌥O** to open a separate file browser pinned to a directory on the current host. |
+| [Session history](#file-actions-and-remote-history) | Search Claude Code, Codex, Antigravity CLI and Pi sessions. Jump to a prompt with the turn markers and resume on the original machine. |
+| Tailscale and SSH | **Add machine** shows your tailnet devices alongside SSH hosts when connected. Each list scrolls independently. |
+| Pixel spaces and agents | Press **⌘P** to find a space. Option-click to cycle through 15 sprites. Claude agents keep one of 39 Clawd icons across the sidebar, tabs and pane headers. |
+| Pane IDs | Click a pane icon to copy the short `hc` terminal ID, a remote address such as `machine/t7`, or the pane, tab, space and core IDs. |
 
-The status bar remains Herdr's stock status bar. This package does not include quota queries, credential readers, or Quote/0 integration.
+<details>
+<summary>See Claude Code, Markdown preview and the History sidebar</summary>
+
+![Claude Code in a pixel-themed Herdr workspace with a Markdown README open beside the terminal](preview-workspace.png)
+
+The bell highlights agents waiting for input. The status bar keeps Herdr’s standard controls.
+
+</details>
+
+<details>
+<summary>Connect a Tailscale machine</summary>
+
+Open **Add machine** at the bottom left. Choose a device to use its matching SSH alias or Tailscale IP. For a different user or port, enter `user@host:port`. The picker includes your tailnet exit nodes and filters out Mullvad’s public exit-node catalog. The lists stack in narrow windows. When Tailscale is unavailable or disconnected, Herdr opens its built-in SSH picker.
+
+</details>
 
 ## Requirements and limits
 
 - The current layout was tested on Herdr Desktop **0.1.21**. Terminal path previews use its `terminalRows` API. The Tailscale picker uses the local Tailscale CLI.
+- Translation needs Python 3 on the desktop and an OpenAI-compatible Chat Completions endpoint. No model or API key is bundled.
 - On macOS, HTML rendering uses WebKit and the Swift compiler from the Command Line Tools. The renderer runs on the desktop Mac, including for remote reports.
 - `python3` on the owning machine for History, file previews, rename and delete; `git` for repository state.
 - Image preparation currently targets **macOS** and uses its built-in `sips`. Rich image previews require local files. On connected machines, Python 3 enables the same bounded text and hex previews. Herdr can still preview small UTF-8 files if remote Python is unavailable.
@@ -35,16 +51,16 @@ Image previews keep original files unchanged. Large previews are reduced to a lo
 
 ## Install
 
-The recommended installation is to give your coding agent this instruction:
+Give your coding agent this instruction.
 
-> Read `~/.config/herdr-app/AGENTS.md`, then add the layout from https://github.com/jmcarry/pixel-sessions. Keep existing layouts and settings. Rename any conflicting layout or mod names rather than overwriting them.
+> Read `~/.config/herdr-app/AGENTS.md`, then add the layout from https://github.com/jmcarry/pixel-sessions. Keep existing layouts and settings. Rename incoming components and their references if a name is already in use.
 
-For a manual installation:
+### Manual installation
 
 1. Clone this repository. Inspect `RECIPE.md` and the files before installing trusted mod code.
-2. Copy `layouts/pixel-sessions.json`, each folder under `mods/`, and `pixel-icons/` into the matching locations under `~/.config/herdr-app/`. **Stop if any destination already exists:** reuse only an identical dependency, or rename the incoming dependency and all of its references. Do not replace a shipped or personal mod.
-3. Merge the layout-specific section from `keys.json` into your own key file. It maps ⌘P to the pixel picker, ⌘⌥O to a new Files pane and ⌘⌥W to closing the focused pane only in this layout; global bindings stay unchanged. Merge the two icon fields from `programs.json` if you want the supplied pixel program icons, preserving any existing program settings.
-4. Check the copied mods with `herdr-app check ~/.config/herdr-app/mods/<name>`, then switch layouts:
+2. Copy `layouts/pixel-sessions.json`, each folder under `mods/`, and `pixel-icons/` into the matching locations under `~/.config/herdr-app/`. If a name is taken, reuse the component only when it is identical. Otherwise rename the incoming component and its references. Do not replace a shipped or personal mod.
+3. Merge the layout-specific section from `keys.json` into your key file. It maps ⌘P to the pixel picker, ⌘⌥O to a new Files pane, ⌘⌥Y to Translate and ⌘⌥W to closing the focused pane. Merge the two icon fields from `programs.json` if you want the supplied pixel program icons, preserving any existing program settings.
+4. Check the copied mods with `herdr-app check ~/.config/herdr-app/mods/<name>`, then switch layouts.
 
    ```sh
    herdr-app do layout.switch '{"name":"pixel-sessions"}'
@@ -54,7 +70,46 @@ Keep your other layouts. ⌘⇧L cycles through them. If you renamed this layout
 
 ### Updating an existing installation
 
-Back up your installed Pixel Sessions folders. Update `terminal-menu-tools`, `tabs-tools`, `files-md-tools` and `md-preview-tools` together from the same revision, including the Python and Swift files. Merge local changes and preserve any renamed references. The layout's `terminal_menu` should point to `terminal-menu-tools`. Run `herdr-app check` for the four updated folders. The remote host only needs Python 3 for path checks and file reads.
+Back up your installed Pixel Sessions folders. Update `terminal-menu-tools`, `tabs-tools`, `history-tools`, `files-md-tools` and `md-preview-tools` together from the same revision, including their helpers. Merge the layout's key bindings and local changes. Preserve any renamed references. The layout's `terminal_menu` should point to `terminal-menu-tools`. Run `herdr-app check` on each updated folder. If you used the earlier translation preview, replace its `cmd-shift-y` entry with `cmd-alt-y` for `tabs-tools.translate`.
+
+## Translate terminal text
+
+Select a passage in Codex, Claude Code or a saved **History** message. Press **⌘⌥Y** (Command + Option + Y) or right-click and choose **Translate**. In History, you can also expand **Thinking** and select a visible summary or saved text.
+
+![Herdr right-click menu with Translate highlighted and an English Codex answer translated to Simplified Chinese in the Preview pane](preview-translate.png)
+
+*Both translation screenshots use a sample Codex thread and a local demo endpoint. The English passage stays selected while the Preview pane shows the Chinese response.*
+
+### Connect a translation model
+
+1. Choose **DeepSeek**, **OpenAI**, **OpenRouter** or **Ollama**, or enter an OpenAI-compatible Chat Completions base URL. Remote providers require HTTPS. A loopback server such as `http://127.0.0.1:11434/v1` can use HTTP without a key.
+2. Enter the API key in the masked field and choose [where to keep it](#api-key-storage). Enter a model ID or click **List models**. If your provider has no model list, the manual field still works.
+3. Choose a target language. The dropdown starts with **简体中文** (Simplified Chinese), offers ten languages and accepts a custom name under **Other…**. Your choice is saved.
+4. Click **Save & Translate**. The original selection stays in place during setup. The provider and model appear above the result.
+
+Change the language above the result to translate the same passage again. Expand **Original** to compare it with the translation. **Copy** copies the result. **Stop** keeps partial output and **Retry** starts a new request. If your server only supports complete responses, turn off **Stream translation** in settings.
+
+If a file was already open, switch between **Preview** and **Translate** in that split. The pane keeps the last result for up to six sessions in memory. Closing it clears those results.
+
+### Selection and clipboard behavior
+
+- **Direct selection** works in local and remote terminals. Hold **Shift** while dragging to select through Herdr. Use **Shift + right-click** if the terminal application handles right-clicks.
+- **Codex copy mode on macOS** uses **⌘C** when Codex shows its selection controls. This replaces the clipboard. Pixel Sessions checks the copy receipt, character count and visible text before sending. Repeated clipboard text or an overlapping receipt requires confirmation.
+- **Missing selection** opens a prompt. Use **Enter text** or **Preview clipboard text** to review a passage before sending. Common credential patterns also trigger a review.
+- **Long selections** above 10,000 characters offer **First 5,000**, **Translate all** or **Cancel**. The maximum is 32,000 characters and 512 terminal rows.
+
+### API key storage
+
+| Choice | What happens when you save |
+| --- | --- |
+| **Plugin folder** | Writes the key in plaintext to `~/.config/herdr-app/data/md-preview-tools/translation/api-key.json` on the desktop machine. The directory uses mode `0700` and the file uses `0600`. Leave the field blank to reuse the saved key for the same API URL. |
+| **This session** | Keeps the key in memory until Herdr exits or the plugin reloads. |
+
+Open the gear and confirm **Forget provider and key** to remove the current profile and key. The data directory is separate from the plugin package. Keep it out of shared backups.
+
+Translation runs through local Python 3. The configured provider receives the selected text and a translation instruction via `POST /v1/chat/completions`. Only **List models** requests `GET /models` relative to the base URL. A private Unix pipe carries input to the helper. Stream updates use a temporary loopback connection with a one-time token. A remote terminal needs no translation plugin.
+
+On Linux, bind a shortcut such as `ctrl-shift-y` to `tabs-tools.translate` in the layout’s key section. The translation helper currently supports macOS and Linux desktops.
 
 ## New Files panes
 
@@ -72,9 +127,9 @@ Right-click a Claude, Codex, or Pi session in the History list or open its detai
 
 ## Using Preview
 
-![Terminal Preview action and an HTML checkout report in a right split, using demo data](preview-html.png)
+Click a file in **Files** to open a preview in the current tab. The tree stays visible. Use **↑ / ↓** to move the selection and update Preview. Use **← / →** to navigate folders, **Enter** to open a file or toggle a folder and **Esc** to return to the terminal.
 
-Open **Files**, then click any file. Files stays visible; the preview opens as a normal split pane in the current tab. Click Files again before using its keyboard controls.
+![Terminal Preview action and an HTML checkout report in a right split, using demo data](preview-html.png)
 
 Select a file path in a terminal, then right-click and choose **Preview**. Hold **Shift** while dragging to select through Herdr when a program captures the mouse. When a full-screen Codex or Claude Code session manages the selection itself, the menu checks up to eight visible file links and shows the filename or a list to choose from. An explicit Herdr selection takes priority.
 
@@ -94,11 +149,11 @@ Closing a preview cancels its file watch and discards its script references and 
 
 Mods are trusted local code. Files reads the selected project, runs directory-listing and read-only Git commands, and watches local files. Pixel spaces queries `git` and `hc`, including machines you already connected to Herdr. The machine picker reads local `tailscale status --json` and SSH config. It attempts an SSH connection only when you select a machine to add. History runs Python on the selected host, reads that account’s agent transcripts, and caches the index in `~/.cache/herdr-history-tools/` there. File previews read bounded file prefixes with Python. Image preparation also runs `sips` and writes only its preview cache under Herdr's app folder. Resume starts the selected agent's CLI only when clicked.
 
-There are no autonomous HTTP requests or credential reads in this package. It ships no personal sessions, machine addresses, app state, or preview cache.
+Translation runs on request. Shared settings contain the base URL, model, language and storage preference. Enter API keys only in the masked field. A remembered key is scoped to its endpoint and Herdr app home. A failed request can be retried manually.
 
 ## Validation
 
-All twelve mods passed `herdr-app check` on 0.1.21. Native checks covered Markdown, HEIC, SVG, generic files, save refresh and a remote Codex report rendered in the right split. Synthetic tests cover keyboard and focus routing, lifecycle cleanup, parser edge cases and Resume arguments. Real-agent Resume still needs end-to-end verification. Run `node --test tests/*.test.mjs` for the generated fixtures and performance checks. See [the test baseline](tests/BASELINE.md).
+All twelve mods passed `herdr-app check` on 0.1.21. Both right-click Translate and ⌘⌥Y were tested with a synthetic Codex conversation and DeepSeek. Native checks also covered Markdown, HEIC, SVG, generic files, save refresh and a remote Codex report rendered in the right split. Synthetic tests cover keyboard and focus routing, lifecycle cleanup, parser edge cases and Resume arguments. Real-agent Resume still needs end-to-end verification. Run `node --test tests/*.test.mjs` for the generated fixtures and performance checks. See [the test baseline](tests/BASELINE.md).
 
 ## Credits and licensing
 

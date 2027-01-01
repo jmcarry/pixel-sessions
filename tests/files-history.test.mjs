@@ -287,8 +287,11 @@ test("History ignores old host responses and resumes sessions on the owning mach
   view.chooseHost("example-host", cx);
   assert.equal(view.visible().length, 1);
   const remote = { agent: "claude", id: "remote", machine: "example-host", cwd: "/same", file: "/fixture" };
+  cx.new = () => ({ release() {} });
   view.show(remote, cx);
   await tasks.at(-1);
+  assert.equal(view.loadError, null);
+  assert.equal(view.messageViews.length, 1);
   assert.equal(args.at(-1).options.on, "example-host");
   assert.equal(view.transcript.messages[0].text, "remote");
   view.resume(remote);

@@ -1,7 +1,8 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { checking, closeOverlay, panes, props, run, setShared, shared, spaces, terminals, theme } from "herdr";
-import { previewCandidates, resolvePreviewFiles } from "./selected-path.js";
+import { checking, closeOverlay, openOverlay, panes, props, run, setShared, shared, spaces, terminals, theme } from "herdr";
+import { captureTerminal, previewCandidates, resolvePreviewFiles } from "./selected-path.js";
+import { copyCodexSelection } from "./codex-copy.js";
 
 function previewItem(preview) {
   const { files } = preview;
@@ -25,6 +26,7 @@ function items(target = {}, preview = null) {
           on: space?.machine ?? null, space: space?.id ?? null },
       }],
       ...(preview ? [previewItem(preview)] : []),
+      ...(terminal ? [["Translate", "translate", "translate", null, "⌘⌥Y"]] : []),
       ["Split right", "panel-right", "pane.split", { pane: pane.pane, direction: "right" }],
       ["Split down", "panel-right", "pane.split", { pane: pane.pane, direction: "down" }],
       ["Zoom", "square", "pane.zoom", { pane: pane.pane }],
@@ -41,6 +43,14 @@ function items(target = {}, preview = null) {
 
 export default class TerminalMenu extends View {
   init(_props, cx) {
+    const shortcut = props()?.translate;
+    if (shortcut) {
+      this.shortcut = true;
+      if (checking()) return;
+      this.capture(shortcut, shortcut.selection);
+      cx.timer.after(0, cx => this.translate(cx));
+      return;
+    }
     this.selected = 0;
     this.handle = cx.focus_handle();
     this.handle.focus();
@@ -49,7 +59,10 @@ export default class TerminalMenu extends View {
     const source = panes().find(p => p.pane === target?.pane && p.terminal === target.terminal);
     if (!source) return;
     const terminal = terminals().find(t => t.address === target.terminal);
-    const candidates = previewCandidates(terminal, source);
+    // Capture the text before a pending file lookup or new terminal output
+    // can change the cells under the selection.
+    this.capture(source, terminal?.selection);
+    const candidates = previewCandidates(terminal, source, this.translateTarget.text);
     if (!candidates.length) return;
     const space = spaces().find(s => s.tabs?.some(tab => tab.id === source.tab));
     if (!space) return;
@@ -66,6 +79,31 @@ export default class TerminalMenu extends View {
     });
   }
 
+  capture({ tab, pane, terminal }, selection) {
+    this.translateTarget = { tab, pane, terminal, text: "" };
+    try {
+      this.translateTarget.text = captureTerminal(terminal, selection);
+    } catch (error) {
+      this.translateTarget.error = error.message;
+    }
+  }
+
+  translate(cx) {
+    const target = this.translateTarget;
+    if (!target || this.copying) return;
+    const finish = result => {
+      closeOverlay(props()?.overlay);
+      if (result) openOverlay({ mod: "md-preview-tools", kind: "popup", frame: "none", width: 2, height: 2,
+        props: { translate: { ...target, ...result } } });
+    };
+    if (!target.text && !target.error && copyCodexSelection(target, cx, finish)) {
+      this.copying = true;
+      cx.notify();
+      return;
+    }
+    finish({});
+  }
+
   choose(item, cx) {
     if (!item) return;
     if (item[2] === "preview-list" || item[2] === "back") {
@@ -74,6 +112,7 @@ export default class TerminalMenu extends View {
       cx.notify();
       return;
     }
+    if (item[2] === "translate") return this.translate(cx);
     closeOverlay(props()?.overlay);
     if (item[2] === "preview-file") {
       const { source, file, on } = item[3];
@@ -84,6 +123,7 @@ export default class TerminalMenu extends View {
   }
 
   render() {
+    if (this.shortcut) return div();
     const t = theme();
     const options = this.listing
       ? [["Back", "chevron-left", "back"], ...this.preview.files.map(file => [
@@ -102,13 +142,14 @@ export default class TerminalMenu extends View {
         cx.notify();
       })
       .children(options.map((item, i) => {
-        const icon = item[1] === "folder" ? "mods/files-md-tools/folder.svg" : `mods/workspace-chrome/${item[1]}.svg`;
+        const icon = item[1] === "folder" ? "mods/files-md-tools/folder.svg"
+          : item[1] === "translate" ? "mods/md-preview-tools/translate.svg" : `mods/workspace-chrome/${item[1]}.svg`;
         return h_flex().id(`pixel-terminal-action-${i}`).h(31).px(8).gap(8).rounded(6).items_center().text_color(t.foreground)
           .when(i === this.selected, el => el.bg(t.selected))
           .hover(s => s.bg(t.hover)).on_click((_e, cx) => this.choose(item, cx))
           .when(item[2] === "preview-file", el => el.tooltip(item[3].file))
           .child(svg(icon).size(14).flex_none().text_color(t.muted))
-          .child(div().min_w(0).truncate().child(item[0]))
+          .child(div().min_w(0).truncate().child(this.copying && item[2] === "translate" ? "Reading selection…" : item[0]))
           .when(Boolean(item[4]), el => el.child(div().flex_1().min_w(0).text_right().truncate().text_size(11).text_color(t.muted).child(item[4])));
       }));
   }

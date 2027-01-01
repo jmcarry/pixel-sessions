@@ -2,7 +2,7 @@
 import { View, div, svg, image, list } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextView, Scrollbar } from "gpui-base";
 import { spaces, machines, panes, focused, exec, appHome, home, readTextFile, theme, settings, run, checking } from "herdr";
-import { openOverlay, closeOverlay, notify, props, shared, setShared, window } from "herdr";
+import { openOverlay, closeOverlay, notify, props, shared, setShared, window, nextCommand } from "herdr";
 
 // One entry per agent whose transcripts history.py can read. `resume` builds
 // the command that reopens a session in its own folder.
@@ -93,6 +93,9 @@ export default class History extends View {
     this.home = home(); this.sessions = []; this.agent = "all"; this.scope = "here"; this.query = "";
     this.hostChoice = undefined;
     this.open = null; this.transcript = null; this.typing = false;
+    this.expanded = new Set();
+    this.selection = null;
+    this.messageViews = [];
     // Turn rail state: `start` is the first message shown (a jump to a prompt
     // starts the transcript there), `top` the message at the top of the view.
     this.start = 0; this.top = 0; this.drawnTop = Infinity;
@@ -103,6 +106,14 @@ export default class History extends View {
     this.input.on("blur", (_e, cx) => { this.typing = false; cx.notify(); });
     if (checking()) return;
     this.syncRoot(cx);
+    cx.spawn(async () => {
+      for (;;) {
+        if (await nextCommand() !== "translate") continue;
+        if (this.typing || this.pendingDelete) continue;
+        if (this.handle.is_focused()) this.translateSelection();
+        else run("tabs-tools.translate-terminal");
+      }
+    });
     // Transcripts grow while agents work; the index is cached, so this is cheap.
     cx.timer.every(20000, (cx) => this.refresh(cx));
   }
@@ -143,7 +154,8 @@ export default class History extends View {
     if (!hostChanged && cwd === this.cwd) return;
     this.cwd = cwd; this.machine = machine; this.root = cwd;
     if (hostChanged) {
-      this.sessions = []; this.open = null; this.transcript = null;
+      this.leaveSession();
+      this.sessions = [];
       this.error = null; this.loading = null; this.hot = null;
       this.refresh(cx);
     }
@@ -164,14 +176,49 @@ export default class History extends View {
     cx.notify();
   }
 
+  leaveSession() {
+    this.open = null;
+    this.viewing = null;
+    this.transcript = null;
+    this.expanded = new Set();
+    this.selection = null;
+    for (const row of this.messageViews ?? []) row?.release();
+    this.messageViews = [];
+  }
+
+  close() {
+    this.leaveSession();
+    this.input?.release();
+  }
+
   show(session, cx) {
     if (checking()) return;
-    this.open = session; this.transcript = null; this.loadError = null; this.start = 0; this.top = 0; this.drawnTop = Infinity;
+    this.leaveSession();
+    // Give the preview an opaque session identity, never a transcript path.
+    const key = JSON.stringify([session.machine, sessionKey(session)]);
+    this.historyContexts ??= new Map();
+    this.contextId = this.historyContexts.get(key) ?? `history-${Date.now()}-${Math.random()}`;
+    this.historyContexts.delete(key);
+    this.historyContexts.set(key, this.contextId);
+    if (this.historyContexts.size > 64) this.historyContexts.delete(this.historyContexts.keys().next().value);
+    const tab = focused()?.tab;
+    if (tab) setShared("md-preview-tools.history-context", { tab, session: this.contextId });
+    this.open = session; this.loadError = null; this.start = 0; this.top = 0; this.drawnTop = Infinity;
     const token = this.viewing = {};
     cx.spawn(async (cx) => {
       try {
         const result = await history(session.machine, "show", session.agent, session.file);
-        if (this.open === session && this.viewing === token) this.transcript = result;
+        if (this.open !== session || this.viewing !== token) return;
+        this.transcript = result;
+        // GPUI forbids registering handlers in a virtual list's row renderer.
+        // Retain lightweight views, so Markdown is built only for visible rows.
+        const owner = this;
+        class TranscriptRow extends View {
+          init({ index }) { this.index = index; }
+          render() { return owner.message(result.messages[this.index], this.index, theme()); }
+        }
+        this.messageViews = result.messages.map((message, index) =>
+          message.role === "tool" ? null : cx.new(TranscriptRow, { index }));
       } catch (e) { if (this.open === session && this.viewing === token) this.loadError = String(e); }
       cx.notify();
     });
@@ -256,7 +303,7 @@ export default class History extends View {
         const { trash } = await history(session.machine, "trash", session.agent, session.file, session.id, session.revision);
         this.trashed = { path: trash, host: session.machine ?? "Local" };
         this.pendingDelete = null;
-        if (this.open === session) { this.open = null; this.transcript = null; }
+        if (this.open === session) this.leaveSession();
         if (this.machine === (session.machine ?? null)) {
           this.sessions = this.sessions.filter(s => s.file !== session.file || s.agent !== session.agent);
           // Ignore any list request that started before the move.
@@ -395,6 +442,44 @@ export default class History extends View {
       .when(list.length > LIMIT, (el) => el.child(div().px(12).py(4).text_size(11).text_color(t.dim).child(`Showing the ${LIMIT} most recent of ${list.length}; search to narrow`)));
   }
 
+  selectText(id, selection, cx) {
+    if (selection?.text?.trim()) {
+      this.selection = { id, text: selection.text, session: this.open, tab: focused()?.tab };
+      this.handle.focus();
+    } else if (this.selection?.id === id) this.selection = null;
+    else return;
+    cx.notify();
+  }
+
+  translateSelection(id, menu = false) {
+    const selected = this.selection, focus = focused();
+    if (!selected || selected.session !== this.open || selected.tab !== focus?.tab
+        || (id !== undefined && selected.id !== id)) {
+      if (!menu) notify({ title: "Select a passage in History to translate.", level: "info" });
+      return;
+    }
+    const current = panes().filter(p => p.tab === selected.tab);
+    const source = current.find(p => p.pane === focus.pane && p.terminal)
+      ?? current.find(p => p.terminal) ?? current.find(p => p.mod !== "md-preview-tools");
+    if (!source) {
+      notify({ title: "Select an open tab for the translation.", level: "info" });
+      return;
+    }
+    const translate = { tab: selected.tab, pane: source.pane, text: selected.text, session: this.contextId, menu };
+    openOverlay({ mod: "md-preview-tools", kind: "popup", at: "pointer",
+      ...(menu ? { width: 230, height: 80 } : { frame: "none", width: 2, height: 2 }), props: { translate } });
+  }
+
+  transcriptText(id, text, t) {
+    return div().id(`history-text-${id}`).text_size(12.5).text_color(t.foreground)
+      .on_mouse_down("right", (_event, cx) => {
+        cx.stop_propagation();
+        this.translateSelection(id, true);
+      })
+      .child(TextView.markdown(id, text).selectable()
+        .on_selection_change((selection, cx) => this.selectText(id, selection, cx)));
+  }
+
   message(m, i, t) {
     const agent = AGENTS[this.open.agent]?.name ?? "Agent";
     if (m.role === "tool") {
@@ -404,12 +489,23 @@ export default class History extends View {
         .children(shown.map((line) => div().truncate().child(`▸ ${line}`)))
         .when(lines.length > TOOL_LINES, (el) => el.child(div().child(`… ${lines.length - TOOL_LINES} more tool calls`)));
     }
-    const user = m.role === "user";
+    const user = m.role === "user", thinking = m.role === "thinking";
+    const id = `msg-${i}`, expanded = this.expanded.has(i);
+    const title = thinking ? (expanded ? "⌄ Thinking" : "› Thinking") : user ? "You" : agent;
     return v_flex().flex_none().mx(12).gap(4).when(user, (el) => el.px(10).py(8).rounded(8).bg(t.raised))
-      .child(h_flex().gap(6).text_size(10.5).text_color(t.dim)
-        .child(div().font_semibold().text_color(user ? t.accent : t.muted).child(user ? "You" : agent))
-        .child(div().child(clock(m.time))))
-      .child(div().text_size(12.5).text_color(t.foreground).child(TextView.markdown(`msg-${i}`, m.text).selectable()));
+      .child(h_flex().items_center().gap(6).text_size(10.5).text_color(t.dim)
+        .child(div().font_semibold().text_color(user ? t.accent : t.muted).child(title)
+          .when(thinking, el => el.id(`history-thinking-${i}`).cursor_pointer().py(3)
+            .hover(s => s.text_color(t.foreground)).on_click((_event, cx) => {
+              if (expanded) this.expanded.delete(i);
+              else this.expanded.add(i);
+              if (this.selection?.id === id) this.selection = null;
+              cx.notify();
+            })))
+        .child(div().child(clock(m.time)))
+        .when(this.selection?.id === id, el => el.child(div().id(`translate-${id}`).text_color(t.accent)
+          .cursor_pointer().on_click(() => this.translateSelection(id)).child("Translate  ⌘⌥Y"))))
+      .when(!thinking || expanded, el => el.child(this.transcriptText(id, m.text, t)));
   }
 
   renderSession(t) {
@@ -419,7 +515,7 @@ export default class History extends View {
     return v_flex().size_full().min_h(0)
       .child(this.header(t, [
         div().id("history-back").size(24).flex_none().flex().items_center().justify_center().rounded(6).cursor_pointer().text_size(16).text_color(t.muted)
-          .hover((st) => st.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => { this.open = null; this.transcript = null; cx.notify(); }).child("‹"),
+          .hover((st) => st.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => { this.leaveSession(); cx.notify(); }).child("‹"),
         this.icon(s.agent, 16, t),
         div().flex_1().min_w(0).font_semibold().truncate().child(s.title || "(untitled)"),
       ]))
@@ -450,7 +546,7 @@ export default class History extends View {
       .when(Boolean(tr?.summaryOnly), el => el.child(v_flex().id("agy-summary").flex_1().min_h(0).overflow_y_scrollbar().px(14).py(12).gap(8)
         .child(div().text_color(t.dim).child("Antigravity summary. Resume to read the full conversation in AGY."))
         .child(div().text_color(t.dim).child("To delete this conversation, use /resume in AGY and press F4 on the selected row."))
-        .when(Boolean(tr.summary), box => box.child(TextView.markdown("agy-summary-text", tr.summary).selectable()))))
+        .when(Boolean(tr.summary), box => box.child(this.transcriptText("agy-summary-text", tr.summary, t)))))
       .when(Boolean(tr && !tr.summaryOnly && !tr.messages.length), (el) => el.child(div().px(14).py(12).text_color(t.dim).child("No messages")))
       .when(Boolean(tr?.messages.length), (el) => el.child(this.renderTranscript(tr.messages, t)));
   }
@@ -500,7 +596,8 @@ export default class History extends View {
           .child(list(id, shown, (i) => `m${start + i}`, (i) => {
             const at = start + i;
             if (at < this.drawnTop) this.drawnTop = at;
-            return div().w_full().pt(i === 0 ? 12 : 0).pb(i === shown - 1 ? 12 : 10).child(this.message(messages[at], at, t));
+            return div().w_full().pt(i === 0 ? 12 : 0).pb(i === shown - 1 ? 12 : 10)
+              .child(this.messageViews[at] ?? this.message(messages[at], at, t));
           }).size_full())
           .child(Scrollbar.vertical(id).absolute().inset_0())))
       .when(turns.length > 1, (el) => el.child(this.turnRail(turns, messages, current, t)));
@@ -522,6 +619,7 @@ export default class History extends View {
     const t = theme();
     if (this.menu) return this.renderSessionMenu(t);
     this.syncRoot(cx);
+    if (this.selection && (this.selection.session !== this.open || this.selection.tab !== focused()?.tab)) this.selection = null;
     if (this.menuSession && shared(DELETE_REQUEST) === this.menuSession.token) {
       const { session } = this.menuSession;
       this.menuSession = null;
@@ -534,7 +632,7 @@ export default class History extends View {
         if (this.pendingDelete) {
           if (!this.deleting) this.pendingDelete = null;
         } else if (this.typing) { this.typing = false; this.handle.focus(); }
-        else if (this.open) { this.open = null; this.transcript = null; }
+        else if (this.open) this.leaveSession();
         else return;
         cx.stop_propagation(); cx.notify();
       })

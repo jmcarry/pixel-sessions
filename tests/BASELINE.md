@@ -22,3 +22,17 @@ A connected machine passed temporary UTF-8 and binary fixture checks through `hc
 On Herdr 0.1.21, the initial remote menu test failed when Codex highlighted a file link but Herdr reported a null selection. The regression case now covers a complete link, a split path on two rows, an invalid native selection and multiple readable links. A live remote Codex pane displayed the verified filename in its menu. Invoking the menu action rendered the HTML report in a right split. Repeating it after the terminal reflowed reused that pane.
 
 The macOS fixture checks a local stylesheet, the 2400-pixel height cap, a backing bitmap of at most 12 MiB of RGBA pixels, source size limits and snapshot deletion. A remote fixture verifies unchanged polls and a same-size edit. On one live run a 77,922-byte report produced 80,106 bytes of JSON on the first read and 22 bytes on an unchanged poll. These sizes exclude transport overhead.
+
+## Selection translation
+
+Run `node --test tests/translation.test.mjs` on macOS with Python 3. The HTTP fixtures use loopback, synthetic text and test credentials. The original 46-test suite passed before review. New regression cases first reproduced the missing confirmation for credential-like text, the missing 5,000-character option, lost partial translations and the lost file context. The tests now cover those cases and the ephemeral progress channel, including receiving a Unicode fragment before the server finishes.
+
+In an isolated Herdr 0.1.21 window, changing the terminal output with the menu open still translated the original selection. Selecting 11,000 characters made no request until choosing the first 5,000. The fixture received exactly 5,000 characters. Switching between two History conversations restored their own results without extra requests. Preview returned to the file in Source mode. A simulated disconnect kept the received text until manual retry. Model quality depends on the configured provider.
+
+### Codex copy mode, settings and packaging
+
+Before the follow-up fix, the 59 existing checks passed but a normal drag in the macOS Codex TUI left Herdr's selection empty. The real TUI was connected to an isolated loopback app-server fixture with a synthetic thread. The copy-mode footer was visible and the clipboard remained unchanged until Copy. Regression tests cover fresh and repeated copies, stale notifications, absent receipts, unrelated or mismatched text, tab changes, and compact status lines in narrow splits.
+
+In Herdr 0.1.21, both right-click **Translate** and **⌘⌥Y** with a wrapped selection produced a Chinese translation through DeepSeek using a session-only test key. The local Chat Completions fixture also verified History **Thinking**, native terminal selections with zero shortcut input bytes, explicit review before sending repeated clipboard content, and focus returning to the source terminal. Remote Codex selection behavior is covered by a simulated address. Other Codex versions can use Shift-drag if their footer differs.
+
+A synthetic key saved through the settings UI was available after restarting the isolated Herdr instance. Editing the language with a blank key field preserved the key, and forgetting the provider removed the file. The source archive test forces placeholder files into a disposable Git index and verifies that Git export excludes them. No API key or external provider is required for the automated suite.

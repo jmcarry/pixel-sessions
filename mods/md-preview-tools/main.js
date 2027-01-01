@@ -6,11 +6,13 @@
 // toggles to the source, and follows relative file links inside the pane.
 import { View, div, image } from "gpui-kit";
 import { v_flex, h_flex, TextView, Editor, EditorState } from "gpui-base";
-import { appHome, watchFolder, theme, settings, exec, window, props, checking, shared } from "herdr";
+import { appHome, watchFolder, theme, settings, exec, window, props, checking, shared, closeOverlay, focused } from "herdr";
 
 import { isImagePath, prepareImage } from "./images.js";
 import { isMarkdown, readPreviewFile, sourceLanguage } from "./files.js";
 import { isHTML, prepareHTML, releaseHTML } from "./html.js";
+import { requestTranslation, takeTranslation } from "./selection.js";
+import { Translation } from "./translation-view.js";
 
 const dirname = (p) => p.replace(/[\\/][^\\/]*$/, "") || "/";
 const basename = (p) => p.split(/[\\/]/).pop();
@@ -40,22 +42,124 @@ function resolve(file, href) {
 export default class MarkdownPreview extends View {
   init(_props, cx) {
     const p = props() ?? {};
+    if (p.translate) {
+      // A transient overlay hands the selection to this mod before a terminal
+      // split can reflow the cells. Only the ticket travels with the pane.
+      this.transfer = p;
+      if (!checking() && !p.translate.menu) cx.timer.after(0, () => this.submitTranslation());
+      return;
+    }
     this.closed = false;
     this.loadToken = 0; this.pendingLoad = null; this.loading = false;
     this.watchGeneration = 0;
+    this.tab = p.tab;
+    this.translations = new Map();
+    this.showingTranslation = false;
     this.selectionKey = p.selectionKey ?? null;
     const selected = this.selectionKey ? shared(this.selectionKey) : null;
     this.selectionVersion = selected?.version;
-    this.on = selected?.on ?? p.on ?? null;
+    this.on = selected?.file ? (selected.on ?? null) : (p.on ?? null);
     this.history = [];
     this.mode = "preview";
     this.htmlData = null;
     this.file = selected?.file ?? p.file ?? p.props?.file ?? null;
     this.text = null; this.imageData = null; this.fileInfo = null; this.notice = null; this.error = null; this.sourceError = null;
     if (checking()) return;
-    this.open(this.file, cx);
+    const ticket = selected ? selected.translation : p.translation;
+    if (ticket) this.showTranslation(ticket, cx);
+    else this.open(this.file, cx);
     // Other machines use a gentle poll; failed local watches get the same fallback.
-    cx.timer.every(3000, (cx) => { if (!this.loading && (this.on || !this.watched)) this.load(cx); });
+    cx.timer.every(3000, (cx) => { if (this.file && !this.loading && (this.on || !this.watched)) this.load(cx); });
+  }
+
+  submitTranslation() {
+    const { overlay, translate } = this.transfer;
+    closeOverlay(overlay);
+    requestTranslation(translate);
+  }
+
+  renderTransfer(t) {
+    if (!this.transfer.translate.menu) return div();
+    const row = (id, label, shortcut, callback) =>
+      h_flex().id(id).h(31).items_center().px(8).rounded(6).cursor_pointer()
+        .hover(s => s.bg(t.hover)).on_click((_e, cx) => callback(cx))
+        .child(div().flex_1().child(label)).child(div().text_color(t.dim).text_size(11).child(shortcut));
+    return v_flex().w_full().p(6).gap(2).bg(t.popover).text_color(t.foreground).text_size(13)
+      .child(row("tr-copy-selection", "Copy", "⌘C", cx => {
+        cx.write_to_clipboard(this.transfer.translate.text);
+        closeOverlay(this.transfer.overlay);
+      }))
+      .child(row("tr-history", "Translate", "⌘⌥Y", () => this.submitTranslation()));
+  }
+
+  showTranslation(ticket, cx) {
+    const selection = takeTranslation(ticket, this.tab);
+    this.lastTerminal = focused()?.terminal;
+    this.lastHistory = shared("md-preview-tools.history-context")?.session;
+    // A second drag during setup should replace the passage, not discard
+    // unsaved settings or the masked input for this same session.
+    if (this.showingTranslation && this.translation?.phase === "settings" &&
+        this.translations.get(selection.session) === this.translation && !this.translation.job) {
+      if (selection.text) {
+        this.translation.setSource(selection.text, selection.reviewClipboard);
+        this.translation.expanded = false;
+        this.translation.started = false;
+        this.translation.output = null;
+        this.translation.model = this.translation.provider = null;
+      }
+      this.translation.error = selection.error;
+      return;
+    }
+    this.activateTranslation(selection.session, selection, cx);
+    this.showTranslationView();
+  }
+
+  activateTranslation(session, selection, cx) {
+    this.translation?.pause();
+    const old = this.translations.get(session);
+    if (selection) old?.close();
+    this.translations.delete(session);
+    this.translation = !selection && old ? old : new Translation(selection ?? { text: "" }, cx);
+    this.translations.set(session, this.translation);
+    if (this.translations.size > 6) {
+      const oldest = this.translations.keys().next().value;
+      this.translations.get(oldest).close();
+      this.translations.delete(oldest);
+    }
+  }
+
+  showTranslationView() {
+    if (this.file) {
+      // Retain the path, source mode and link history, but release expensive
+      // assets and stop watching a file while the translation is displayed.
+      this.previousFile = this.file;
+      this.clearFile();
+    }
+    this.showingTranslation = true;
+  }
+
+  showFile(cx) {
+    if (!this.previousFile) return;
+    this.open(this.previousFile, cx);
+    cx.notify();
+  }
+
+  syncSession(cx) {
+    if (!this.translation || !this.showingTranslation) return;
+    const current = focused();
+    if (current?.tab !== this.tab) return;
+    const history = shared("md-preview-tools.history-context");
+    let session;
+    if (history?.tab === this.tab && history.session !== this.lastHistory) {
+      this.lastHistory = history.session;
+      session = history.session;
+    } else if (current.terminal && current.terminal !== this.lastTerminal) {
+      this.lastTerminal = current.terminal;
+      session = current.terminal;
+    }
+    if (!session || this.translation === this.translations.get(session)) return;
+    // Changing sessions restores a result in memory. It never sends a request.
+    this.activateTranslation(session, null, cx);
   }
 
   syncSelection(cx) {
@@ -63,6 +167,7 @@ export default class MarkdownPreview extends View {
     const next = shared(this.selectionKey);
     if (!next || next.version === this.selectionVersion) return;
     this.selectionVersion = next.version;
+    if (next.translation) { this.showTranslation(next.translation, cx); return; }
     if (next.file === this.file && (next.on ?? null) === this.on) return;
     this.history = []; this.mode = "preview";
     this.on = next.on ?? null;
@@ -70,12 +175,12 @@ export default class MarkdownPreview extends View {
   }
 
   open(file, cx) {
-    this.replaceHTML(null);
+    this.showingTranslation = false;
+    this.previousFile = null;
+    this.translation?.pause();
+    this.clearFile();
     this.htmlAttempted = false;
     this.file = file; this.text = null; this.imageData = null; this.fileInfo = null; this.notice = null; this.error = null; this.sourceError = null;
-    this.source?.release(); this.source = null;
-    this.watchGeneration++;
-    this.watchRequest?.cancel(); this.watchRequest = null; this.watched = null;
     this.load(cx);
     this.watch(cx);
   }
@@ -106,15 +211,24 @@ export default class MarkdownPreview extends View {
     });
   }
 
-  async close() {
-    this.closed = true;
+  clearFile() {
     this.loadToken++; this.pendingLoad = null;
     this.watchGeneration++; this.watched = null;
     this.watchRequest?.cancel(); this.watchRequest = null;
     this.source?.release(); this.source = null;
     this.imageData = null; this.text = null; this.file = null; this.fileInfo = null; this.notice = null; this.sourceError = null;
-    this.history = []; this.imageBounds = null;
-    await this.replaceHTML(null);
+    this.imageBounds = null;
+    return this.replaceHTML(null);
+  }
+
+  async close() {
+    if (this.transfer) { this.transfer = null; return; }
+    this.closed = true;
+    this.history = [];
+    const jobs = [...this.translations.values()].map(view => view.close());
+    this.translations.clear();
+    this.translation = null;
+    await Promise.all([this.clearFile(), ...jobs]);
   }
 
   replaceHTML(picture) {
@@ -266,7 +380,10 @@ export default class MarkdownPreview extends View {
   }
 
   render(cx) {
+    if (this.transfer) return this.renderTransfer(theme());
     if (!checking()) this.syncSelection(cx);
+    this.syncSession(cx);
+    if (this.showingTranslation) return this.translation.render(theme(), this.previousFile ? cx => this.showFile(cx) : null);
     const t = theme(), picture = Boolean(this.imageData);
     const rich = this.richPreview(), canSource = rich && (!picture || /\.svg$/i.test(this.file));
     const preview = rich && (this.mode !== "source" || !canSource);
@@ -276,6 +393,9 @@ export default class MarkdownPreview extends View {
     const html = ready && isHTML(this.file) && info?.kind === "text";
     return v_flex().id("md-preview").size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(13)
       .child(h_flex().h(38).flex_none().px(12).gap(6).items_center().border_b(1).border_color(t.border)
+        .when(Boolean(this.translation), el => el.child(this.button("md-translate", "Translate", false, t, (_e, cx) => {
+          this.showTranslationView(); cx.notify();
+        })))
         .when(this.history.length > 0, (el) => el.child(this.button("md-back", "←", false, t, (_e, cx) => { this.mode = "preview"; this.open(this.history.pop(), cx); })))
         .child(div().font_semibold().min_w(0).max_w(260).truncate().child(this.file ? basename(this.file) : "Preview"))
         .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(this.file ? dirname(this.file) : ""))

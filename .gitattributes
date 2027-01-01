@@ -1,2 +1,7 @@
 # Preserve the upstream artwork bytes, including its original whitespace.
 mods/clawd-icons/*.svg -whitespace
+# Local runtime state and credentials never belong in a layout archive.
+data export-ignore
+**/data export-ignore
+api-key.json export-ignore
+.api-key.* export-ignore

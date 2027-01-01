@@ -124,7 +124,7 @@ test("a Codex-owned selection can preview a visible report on the clicked remote
     run: (command, args) => actions.push({ command, args }),
   };
   const helpers = evalMod("terminal-menu-tools", "selected-path.js",
-    "({ previewCandidates, resolvePreviewFiles })", globals);
+    "({ previewCandidates, resolvePreviewFiles, captureTerminal })", globals);
   const { TerminalMenu, items } = evalMod("terminal-menu-tools", "main.js", "({ TerminalMenu, items })",
     { ...globals, ...helpers });
   async function open() {

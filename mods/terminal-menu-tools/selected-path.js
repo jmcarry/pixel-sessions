@@ -3,37 +3,59 @@ import * as herdr from "herdr";
 const MAX_PATH = 4096;
 const MAX_LINKS = 8;
 
-export function selectedText(terminal) {
-  let { start, end } = terminal?.selection ?? {};
-  if (!start || !end) return null;
+const MAX_ROWS = 512;
+const MAX_TEXT = 32000;
+
+export function captureTerminal(address, selection) {
+  if (!selection) return "";
+  if (!herdr.terminalRows) throw new Error("Update Herdr to enable terminal selection.");
+  let { start, end } = selection;
   if (start.row > end.row || (start.row === end.row && start.col > end.col)) [start, end] = [end, start];
-  const count = end.row - start.row + 1;
-  if (count > 32) return null;
-  const rows = herdr.terminalRows(terminal.address, start.row, count)?.rows;
-  if (rows?.length !== count || rows.slice(0, -1).some(row => !row.wrapped)) return null;
-  let text = "";
-  for (const [i, row] of rows.entries()) {
-    const left = i === 0 ? start.col : 0, right = i === count - 1 ? end.col : Infinity;
-    let col = 0, line = "";
-    for (const cell of row.cells) {
-      const width = cell.wide ? 2 : 1;
-      if (col > right) break;
-      if (col + width > left) line += cell.text || " ";
-      col += width;
+  if (end.row - start.row >= MAX_ROWS) throw new Error("Select a shorter passage (up to 512 rows).");
+  let result = "";
+  for (let from = start.row; from <= end.row; from += 128) {
+    const count = Math.min(128, end.row - from + 1);
+    const rows = herdr.terminalRows(address, from, count)?.rows;
+    if (rows?.length !== count) throw new Error("The terminal changed. Select the passage again.");
+    for (const [index, row] of rows.entries()) {
+      const number = from + index;
+      const left = number === start.row ? start.col : 0;
+      const right = number === end.row ? end.col : Infinity;
+      let col = 0, line = "";
+      for (const cell of row.cells) {
+        if (col > right) break;
+        const width = cell.wide ? 2 : 1;
+        if (col + width > left) line += cell.text || " ";
+        col += width;
+      }
+      result += row.wrapped ? line : line.trimEnd() + "\n";
+      if (result.length > MAX_TEXT * 2 + 1) throw new Error("Select up to 32,000 characters.");
     }
-    text += line;
   }
-  text = text.trim();
-  return text && text.length <= MAX_PATH && !/[\x00-\x1f\x7f]/.test(text) ? text : null;
+  const text = result.trim();
+  if (Array.from(text).length > MAX_TEXT) throw new Error("Select up to 32,000 characters.");
+  return text;
+}
+
+export function selectedText(terminal, captured) {
+  if (!terminal?.selection) return null;
+  const text = captured ?? captureTerminal(terminal.address, terminal.selection);
+  if (!text || text.length > MAX_PATH || /[\x00-\x1f\x7f]/.test(text)) return null;
+  // Do not run the optional file lookup on arbitrary sentences or credentials.
+  if (/\bsk-[\w-]{12,}|\bgh[pousr]_|github_pat_|\b(?:AKIA|ASIA)[A-Z0-9]{16}|\bBearer\s+\S+|PRIVATE KEY-----/i.test(text)
+      || /\b(?:[\w.-]*key|password|[\w.-]*token|[\w.-]*secret)["']?\s*[:=]/i.test(text)
+      || /^(?:export\s+)?[\w.-]+\s*=/.test(text)) return null;
+  if (/\s/.test(text) && !/[\\/]|\.[A-Za-z\d]{1,16}(?:['"\x60]|:\d+){0,2}$/.test(text)) return null;
+  return text;
 }
 
 // A mouse-aware TUI can paint a selection without giving Herdr a cell range.
 // In that case only offer file links visible in the clicked agent's screen.
 // Never use the clipboard or send the surrounding conversation to a host.
-export function previewCandidates(terminal, pane) {
+export function previewCandidates(terminal, pane, captured) {
   if (!terminal || typeof herdr.terminalRows !== "function") return [];
   if (terminal.selection) {
-    const selected = selectedText(terminal);
+    const selected = selectedText(terminal, captured);
     return selected ? [selected] : [];
   }
   const app = pane.app ?? pane.program?.key;

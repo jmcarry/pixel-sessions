@@ -15,31 +15,47 @@ export function syncPreviewPane(tab, current = panes()) {
   return entry;
 }
 
-function openPreviewPane({ source, file, on = null }) {
-  if (!source?.tab || !file) return false;
+function openPreviewPane({ source, file, on = null, translation, keepTerminalFocus }, cx) {
+  if (!source?.tab || (!file && !translation)) return;
   const { tab } = source;
   const current = panes().filter(p => p.tab === tab);
   const selectionKey = `md-preview-tools.selection:${tab}`;
   const previous = shared(selectionKey);
-  setShared(selectionKey, { file, on, version: (previous?.version ?? 0) + 1 });
+  // Shared state and split props survive a restart. A translation ticket is
+  // consumed by the preview in memory and contains no selected text.
+  const content = translation ? { translation } : { file, on };
+  setShared(selectionKey, { ...content, version: (previous?.version ?? 0) + 1 });
   const entry = syncPreviewPane(tab, current);
-  if (current.some(p => p.mod === PREVIEW_MOD && p.pane === entry?.pane)) return false;
-  if (entry?.before && Date.now() - entry.requestedAt < 1500) return false;
+  // The selection has already been captured. Reveal the split if a zoomed
+  // terminal would otherwise hide it while translation runs.
+  if (translation && source.zoomed) run("pane.zoom", { pane: source.pane });
+  if (current.some(p => p.mod === PREVIEW_MOD && p.pane === entry?.pane)) return;
+  if (entry?.before && Date.now() - entry.requestedAt < 1500) return;
 
   // A pending split consumes the latest selection when it becomes visible.
   setShared(PANE_REGISTRY, { ...(shared(PANE_REGISTRY) ?? {}),
     [tab]: { before: current.map(p => p.pane), requestedAt: Date.now() } });
   run("pane.split", { pane: source.pane, direction: "right", mod: PREVIEW_MOD,
-    props: { file, on, tab, selectionKey } });
-  return true;
+    props: { ...content, tab, selectionKey } });
+  // Remember the new ID even if the user closes and reopens the split before
+  // another request arrives. Never adopt a standalone preview in this tab.
+  cx?.timer.after(0, () => {
+    const current = panes();
+    const opened = syncPreviewPane(tab, current);
+    if (translation && keepTerminalFocus && opened?.pane && source.focused &&
+        current.some(p => p.focused && p.tab === tab && p.pane === opened.pane) &&
+        current.some(p => p.tab === tab && p.pane === source.pane && p.terminal === source.terminal)) {
+      run("pane.focus", { pane: source.pane });
+    }
+  });
 }
 
-export function consumePreviewRequests() {
+export function consumePreviewRequests(cx) {
   const requests = shared(PREVIEW_REQUESTS) ?? {};
   if (!Object.keys(requests).length) return;
   setShared(PREVIEW_REQUESTS, {});
   for (const request of Object.values(requests)) {
     const source = panes().find(p => p.pane === request.pane && p.tab === request.tab);
-    if (source) openPreviewPane({ ...request, source });
+    if (source) openPreviewPane({ ...request, source }, cx);
   }
 }

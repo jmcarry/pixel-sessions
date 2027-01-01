@@ -1,7 +1,7 @@
 // Modified for Pixel Sessions; pinned upstream provenance and licensing are in THIRD_PARTY_NOTICES.md.
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
-import { spaces, panes, focused, run, openOverlay, theme, window, shared, layout, settings, checking, nextCommand } from "herdr";
+import { spaces, panes, focused, run, openOverlay, theme, window, shared, layout, settings, checking, nextCommand, notify } from "herdr";
 import { consumePreviewRequests } from "./preview-pane.js";
 
 function find(node, id) {
@@ -45,13 +45,31 @@ export default class Tabs extends View {
     try { this.panels = JSON.parse(localStorage.getItem("panels") ?? "{}"); } catch { this.panels = {}; }
     if (!this.panels || typeof this.panels !== "object" || Array.isArray(this.panels)) this.panels = {};
     this.swipe = { acc: 0, steps: 0, at: 0, last: 0 };
-    if (!checking()) cx.spawn(async () => {
+    if (!checking()) cx.spawn(async cx => {
       for (;;) {
         const command = await nextCommand();
         if (command === "open-files-path") this.openFilesPath();
-        else if (command === "preview-file") consumePreviewRequests();
+        else if (command === "preview-file") consumePreviewRequests(cx);
+        else if (command === "translate" || command === "translate-terminal") this.translate(command);
       }
     });
+  }
+
+  translate(command) {
+    const root = layout();
+    const panel = find(root, "panel");
+    if (command === "translate" && panel && !panel.hidden && find(panel, "panel-body")?.active === "history") {
+      run("history-tools.translate");
+      return;
+    }
+    const focus = focused();
+    const source = panes().find(p => p.pane === focus?.pane && p.tab === focus.tab);
+    if (!source || !focus.terminal) {
+      notify({ title: "Select text in a session to translate.", level: "warning" });
+      return;
+    }
+    openOverlay({ mod: "terminal-menu-tools", kind: "popup", frame: "none", width: 2, height: 2,
+      props: { translate: { tab: source.tab, pane: source.pane, terminal: focus.terminal, selection: focus.selection } } });
   }
 
   openFilesPath() {

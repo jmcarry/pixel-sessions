@@ -1,8 +1,8 @@
 # Pixel Sessions
 
-Right-click a file path in Codex or Claude Code to preview it beside the conversation. Local and remote HTML reports share one reusable split with Files. Pixel Sessions also adds independent file browsers, Tailscale device discovery, pixel avatars and session history with resume on the original host.
+Translate selected text in Codex and Claude Code beside the original conversation in Herdr Desktop. Preview HTML, Markdown and images in the same pane, search session history and connect to SSH hosts on your Tailscale network.
 
-![Pixel Sessions](preview.png)
+![Pixel Sessions showing Codex, a Chinese translation and searchable Herdr session history](preview.png)
 
 ## What you see
 
@@ -12,6 +12,7 @@ Right-click a file path in Codex or Claude Code to preview it beside the convers
 - A **42 px tab bar** above the work area. Agent tabs keep native status marks and live titles. On the right are **Files**, **Changes**, **History** buttons; clicking the active panel button hides the panel.
 - A work area with 8 px padding and gaps. Terminal panes have a 30 px top header, radius 10, one-pixel border, and accent focus border. A preview opens as a right-hand split in the same tab.
 - A **368 px right panel**, adjustable from 280 to 900 px, containing a `panel-body` stack of Files / Changes / History. Files has a 42 px header and a lazy file tree. History has search, scope and agent filters, session rows, then the selected transcript.
+- In **Translate**, show the target language and settings in the header, followed by the provider and model. Keep the original passage in a collapsible card above the streaming translation.
 - A **28 px stock status bar**. No quota display, tokens, personal hardware bridge or e-ink integration is included.
 
 ## How it behaves
@@ -25,6 +26,16 @@ Right-click a file path in Codex or Claude Code to preview it beside the convers
 Click Files to give it keyboard focus. ↑/↓ selects visible rows, highlights them, and scrolls them into view. Previews follow the selected file after a short 90 ms selection delay, discarding intermediate requests during rapid navigation. The file tree stays visible while reading text or binary files. → expands a folder or selects its first child, ← collapses it or selects its parent, Enter toggles a folder, and Esc returns to the terminal. Modified arrow shortcuts keep their existing meaning. Preview updates leave focus in Files so the next arrow still works there.
 
 **Terminal paths.** Right-click a selection to see **Preview** and the verified filename. Holding Shift while dragging selects text through Herdr. If a full-screen Codex or Claude Code session draws its own highlight, check up to eight visible file links in that terminal. Offer a picker when several files are readable. An explicit Herdr selection takes priority, including when it is invalid. Resolve relative paths in the clicked terminal's working directory on its own machine.
+
+**Translation.** Select text in a terminal or a History message, including visible text in an expanded **Thinking** section. Press ⌘⌥Y or right-click and choose **Translate**. Keep focus in the source terminal and reuse the tab’s Preview split. Support switching back to the previous file. Keep the last translation for each of up to six sessions in memory until the pane closes.
+
+![Translate highlighted in the Herdr terminal menu with the selected Codex response and translated test results side by side](preview-translate.png)
+
+On first use, retain the selection while the user sets an OpenAI-compatible URL, masked key, model ID and language. Offer DeepSeek, OpenAI, OpenRouter and Ollama presets. Support manual IDs and list models only on request. Use the same dropdown in setup and results. Default to Simplified Chinese and preserve custom choices. Offer **Plugin folder** and **This session** with a description of the storage lifetime. Confirm removal with **Keep** and **Forget**.
+
+Preserve partial output on Stop or interruption. Allow retry, copying the result, changing the language and disabling streaming. Prompt locally for common credential patterns. Above 10,000 characters offer the first 5,000 or the full passage up to 32,000.
+
+Capture Herdr’s selected cells before the menu or a new split can reflow the terminal. For a macOS Codex highlight, issue ⌘C only when the focused Codex pane advertises copy mode. This replaces the clipboard. Check that copy mode ended and the receipt, character count and visible text match. Require confirmation for repeated content or an overlapping receipt. If verification fails, explain Shift-drag and offer **Enter text** and **Preview clipboard text** without sending anything.
 
 **HTML reports.** On macOS, display HTML and CSS as a scrollable WebKit snapshot in the same split. Offer **Source** for a read-only view. Render local styles, fonts and images within the document folder. Remote reports must be self-contained. Keep page scripts and network requests disabled. Show a clipping notice for long pages and fall back to source when rendering fails.
 
@@ -53,19 +64,22 @@ For Claude, Codex and Pi, the list row’s context menu and the session detail o
 | `agents-clawd` | Current agent list and subagents with address-based Claude mascots |
 | `pane-clawd` | Pane header with matching mascots and Files and Preview titles. The title icon opens a copyable popup with the short `hc` terminal ID, the full remote address when applicable, and expandable Herdr IDs |
 | `clawd-icons` | 39 SVG mascot assets and an empty `place: none` mod |
-| `tabs-tools` | Tabs, History button, mascots, remembered panels and New Files. `preview-pane.js` routes terminal and Files requests to one managed split per tab |
-| `terminal-menu-tools` | New Files, Preview and standard pane actions. `selected-path.js` uses `terminalRows` to read cell ranges and validates candidate files in a single Python call on the owning host |
+| `tabs-tools` | Tabs, History button, mascots, remembered panels and New Files. `preview-pane.js` routes file previews and translations to one managed split per tab |
+| `terminal-menu-tools` | New Files, Preview, Translate and standard pane actions. `selected-path.js` uses `terminalRows` to read cell ranges and validates candidate files in a single Python call on the owning host. `codex-copy.js` handles macOS Codex copy mode |
 | `files-md-tools` | Path entry, lazy Files tree, selected-row state, keyboard focus, preview requests, file context menu and `file_actions.py` |
-| `md-preview-tools` | Markdown, static HTML, images, read-only text and hex. `file_preview.py` reads bounded prefixes and revisions. `images.py` prepares images. `html.js`, `html_preview.py` and `html_preview.swift` render and release report snapshots |
-| `history-tools` | History UI and `history.py` per-machine transcript index and reader |
+| `md-preview-tools` | Markdown, static HTML, images, read-only text and hex. `file_preview.py` reads bounded prefixes and revisions. `images.py` prepares images. `html.js`, `html_preview.py` and `html_preview.swift` render and release report snapshots. `translation-view.js` and `translation-client.js` manage Translate. `translate.py` and its helpers handle Chat Completions, key storage and streaming |
+| `history-tools` | History UI and per-machine transcript reader. Keep selectable messages in retained child views so the virtual list can render them with selection and context menu handlers |
 
-The layout also uses shipped `workspace-status`, `changes`, and other Herdr menus/icons. Those are supplied by Herdr and are not overwritten. `keys.json` only adds `layout:pixel-sessions` / `cmd-p`, `cmd-alt-w` and `cmd-alt-o`; `programs.json` contains only two optional icon overrides.
+The layout also uses shipped `workspace-status`, `changes`, and other Herdr menus/icons. Bind `cmd-p`, `cmd-alt-w`, `cmd-alt-o` and `cmd-alt-y` in `layout:pixel-sessions`. The last binding calls `tabs-tools.translate`. The two program icon overrides are optional.
 
 Preview props are `{ file, on?, tab?, selectionKey? }`. The managed file selection is shared by tab, while a standalone preview can use `{ file, on }`. Source and image generation are bounded and asynchronous. Herdr APIs include `spaces`, `panes`, `focused`, `agents`, `machines`, `shared` / `setShared`, `run`, `nextCommand`, `exec`, `hc`, `readTextFile`, `watchFolder`, `theme`, `settings`, `props`, and `checking`. GPUI provides focus handles, `ScrollHandle`, native controls, Markdown, images and editors.
 
 The file browser uses `git` and directory-listing commands. Machine discovery uses `hc` and the local Tailscale CLI. History and file previews use `python3`. On macOS, `sips` prepares images and `swiftc` compiles a WebKit helper on first use. Serialize HTML renders across panes, cache the compiled helper by source digest and exit WebKit after capture. Resume launches the original agent CLI.
 
 ## Watch out
+
+- Use the clicked terminal for a menu action and the focused selection for a shortcut. Scope History selections to the current tab, session and message. Read only visible selections and provider-supplied summaries or plaintext thinking blocks. Leave redacted and encrypted data out.
+- In `md-preview-tools`, hand off selected text in memory using one-shot tickets. Keep the text, result and key out of shared settings, split props and command arguments. The local Python helper receives a private FIFO and contacts the configured Chat Completions endpoint only on request. Keep the endpoint-bound key in a private file in the plugin data folder (0700 directory, 0600 file), outside the package, or in process memory for this session. Exclude runtime data from source archives. Drop late responses when a request is replaced or a pane closes.
 
 - Read the target Herdr home's `AGENTS.md` and check against its generated type declarations. Shipped mods are replaced on app start; these custom folders and layout must remain separate. If a name exists, rename the incoming copy and every self-reference rather than overwriting it. This includes helper script paths, shared selection/registry keys and private cache paths when renaming the preview or history mods.
 - Keep the two `sprites.js` copies identical; mods cannot import from another mod's folder. Keep the Clawd hash and `% 39` count consistent in the agent list, pane header and tabs.
@@ -92,3 +106,6 @@ The file browser uses `git` and directory-listing commands. Machine discovery us
 7. History lists conversations from the selected machine, transcript dots jump to their turns, and Resume opens a new tab on the original host with the correct agent arguments and directory.
 8. `preview.png` shows synthetic content, the default README is English with a Chinese link, and the public repository has topic `herdr-layout` for the official Gallery's Community indexing.
 9. Select a file path and choose Preview. Check a local HTML report with a stylesheet, a remote report that wraps across two rows and an invalid path. Repeat from Files and verify that the tab still has one managed preview. Closing the split removes its snapshot.
+10. Verify Translate with a local test API. Check first use, a terminal selection, a History Thinking selection, target changes, error recovery and cancellation. An empty selection or restored tab must cause zero model requests.
+11. Verify ⌘⌥Y and right-click Translate with full and compact Codex copy notices. Check that a second identical copy requires confirmation and the terminal keeps focus. Test the language dropdown and ensure a restart retains a saved choice.
+12. With a placeholder key, verify private file permissions, endpoint isolation, session-only expiry and confirmed deletion. Check that Git archives exclude runtime data and key files.

@@ -5,6 +5,8 @@
 **/jsconfig.json
 .venv/
 data/
+api-key.json
+.api-key.*
 backups/
 *.error
 *.log

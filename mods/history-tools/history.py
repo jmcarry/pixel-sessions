@@ -162,6 +162,8 @@ def claude_show(path):
             k = p.get("type")
             if k == "text" and p.get("text"):
                 out.append({"role": t, "text": p["text"], "time": ts})
+            elif k == "thinking" and isinstance(p.get("thinking"), str):
+                out.append({"role": "thinking", "text": p["thinking"], "time": ts})
             elif k == "tool_use":
                 out.append({"role": "tool", "text": tool_line(p.get("name", "tool"), p.get("input")), "time": ts})
     return out
@@ -214,6 +216,13 @@ def codex_show(path):
     out = []
     native_user = False
     for d, p in codex_items(path):
+        # A turn can record the same displayed summary as an event and an item.
+        # Only the summary is intended for display.
+        if d.get("type") == "event_msg" and p.get("type") == "agent_reasoning":
+            text = p.get("text")
+            if isinstance(text, str) and text.strip():
+                out.append((False, {"role": "thinking", "text": text, "time": ms(d.get("timestamp"))}))
+            continue
         if d.get("type") == "event_msg" and p.get("type") == "user_message":
             text = user_text(p.get("message"))
             if text:
@@ -229,6 +238,10 @@ def codex_show(path):
                 text = user_text(text)
             if text:
                 out.append((False, {"role": p["role"], "text": text, "time": ts}))
+        elif k == "reasoning":
+            summary = text_of(p.get("summary"), ("summary_text",))
+            if summary:
+                out.append((False, {"role": "thinking", "text": summary, "time": ts}))
         elif k in ("function_call", "custom_tool_call", "local_shell_call"):
             out.append((False, {"role": "tool", "time": ts,
                         "text": tool_line(p.get("name") or "shell", p.get("arguments") or p.get("input") or p.get("action"))}))
@@ -288,13 +301,13 @@ def pi_show(path):
             continue
         if isinstance(content, str):
             content = [{"type": "text", "text": content}]
-        # Match the other readers: show visible text and tool calls, omitting
-        # thinking, images and tool results that would duplicate the call list.
         for p in content or []:
             if not isinstance(p, dict):
                 continue
             if p.get("type") == "text" and p.get("text"):
                 out.append({"role": role, "text": p["text"], "time": ts})
+            elif p.get("type") == "thinking" and not p.get("redacted") and isinstance(p.get("thinking"), str):
+                out.append({"role": "thinking", "text": p["thinking"], "time": ts})
             elif role == "assistant" and p.get("type") == "toolCall":
                 out.append({"role": "tool", "text": tool_line(p.get("name", "tool"), p.get("arguments")), "time": ts})
     return out
@@ -515,6 +528,8 @@ def cmd_show(agent, ref):
     for m in msgs:
         m["text"] = clip(m["text"].strip(), TEXT_MAX)
         if not m["text"]:
+            continue
+        if merged and m["role"] == "thinking" and merged[-1]["role"] == "thinking" and merged[-1]["text"] == m["text"]:
             continue
         if merged and m["role"] == "tool" and merged[-1]["role"] == "tool":
             if len(merged[-1]["text"]) < TEXT_MAX:
